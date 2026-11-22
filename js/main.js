@@ -164,7 +164,12 @@
 
   // ---------- frame loop ----------
   const posEl = $('#pos'), timEl = $('#tim');
-  function frame() {
+  // 30 times a second is smooth enough for the playhead and meters, and halves what the page redraws, which
+  // leaves slower computers time to keep the music going
+  let drawn = 0;
+  function frame(now) {
+    if (now - drawn < 30) return requestAnimationFrame(frame);
+    drawn = now;
     const pos = E.currentBeat(), s = pos * L.spb();
     posEl.textContent = `${pad(Math.floor(pos / 4) + 1, 3)}.${Math.floor(pos % 4) + 1}.${Math.floor(pos % 1 * 4) + 1}`;
     timEl.textContent = `${pad(Math.floor(s / 60), 2)}:${pad((s % 60).toFixed(1), 4)}`;

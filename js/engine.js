@@ -33,8 +33,34 @@ L.engine = (() => {
     return c;
   }
 
+  // Reverb is a send: each track feeds the room at its reverb level, after its own volume, pan and muffle (so the
+  // echoes follow them). Tracks with the same room size share one room; a room for each track was by far the
+  // heaviest part of the mix, enough to make long songs stutter and exports crawl.
+  // When the room was part of the track it made the track stereo, so the panner let the dry sound through at full
+  // level rather than at 0.71 a side; a track with reverb on is still made stereo there, so songs sound as they did.
+  function reverbSend(g, n, size) {
+    const key = size == null ? null : size.toFixed(1);
+    if (n._room === key) return;
+    if (n._room != null) {
+      const old = g.rooms.get(n._room);
+      try { n.rWet.disconnect(old.conv); } catch { /* not connected */ }
+      if (--old.users === 0) { old.conv.disconnect(); g.rooms.delete(n._room); }
+    }
+    n._room = key;
+    if (key == null) return;
+    let room = g.rooms.get(key);
+    if (!room) {
+      room = { conv: g.ctx.createConvolver(), users: 0 };
+      room.conv.buffer = impulse(g, size);
+      room.conv.connect(g.master);
+      g.rooms.set(key, room);
+    }
+    room.users++;
+    n.rWet.connect(room.conv);
+  }
+
   function makeGraph(c, proj) {
-    const g = { ctx: c, tracks: new Map(), noise: noiseBuffer(c), ir: {}, live: new Set() };
+    const g = { ctx: c, tracks: new Map(), noise: noiseBuffer(c), ir: {}, rooms: new Map(), live: new Set() };
     g.master = c.createGain();
     g.limiter = c.createDynamicsCompressor();
     Object.assign(g.limiter.threshold, { value: -2 }); g.limiter.knee.value = 0;
@@ -52,7 +78,7 @@ L.engine = (() => {
       in: c.createGain(), lo: bq('lowshelf', 180), mid: bq('peaking', 1100, 0.8), hi: bq('highshelf', 4500),
       shaper: c.createWaveShaper(), comp: c.createDynamicsCompressor(),
       dIn: c.createGain(), delay: c.createDelay(4), dFb: c.createGain(), dWet: c.createGain(), dOut: c.createGain(),
-      rIn: c.createGain(), conv: c.createConvolver(), rWet: c.createGain(), rOut: c.createGain(),
+      rWet: c.createGain(),
       cIn: c.createGain(), cDel: c.createDelay(0.1), cLfo: c.createOscillator(), cDepth: c.createGain(), cWet: c.createGain(), cOut: c.createGain(),
       flt: bq('lowpass', 20000, 0.7), pan: c.createStereoPanner(), vol: c.createGain(), duck: c.createGain(), auto: c.createGain(), an: c.createAnalyser(),
       bend: c.createConstantSource(),
@@ -62,11 +88,10 @@ L.engine = (() => {
     n.an.fftSize = 512; n.shaper.oversample = '2x';
     n.lo.connect(n.mid).connect(n.hi);
     n.dIn.connect(n.dOut); n.dIn.connect(n.delay); n.delay.connect(n.dFb).connect(n.delay); n.delay.connect(n.dWet).connect(n.dOut);
-    n.rIn.connect(n.rOut); n.rIn.connect(n.conv).connect(n.rWet).connect(n.rOut);
     // chorus: a short delay whose length is swept by a slow oscillator, mixed with the dry signal
     n.cIn.connect(n.cOut); n.cIn.connect(n.cDel).connect(n.cWet).connect(n.cOut);
     n.cLfo.connect(n.cDepth).connect(n.cDel.delayTime); n.cDel.delayTime.value = 0.018; n.cLfo.start();
-    n.flt.connect(n.pan); n.pan.connect(n.vol); n.vol.connect(n.duck).connect(n.auto); n.auto.connect(n.an); n.auto.connect(g.master);
+    n.flt.connect(n.pan); n.pan.connect(n.vol); n.vol.connect(n.duck).connect(n.auto); n.auto.connect(n.an); n.auto.connect(g.master); n.auto.connect(n.rWet);
     g.tracks.set(t.id, n);
   }
 
@@ -75,14 +100,13 @@ L.engine = (() => {
     const n = g.tracks.get(t.id); if (!n) return;
     const f = t.fx, now = g.ctx.currentTime;
     if (rewire) {
-      [n.in, n.hi, n.shaper, n.comp, n.cOut, n.dOut, n.rOut].forEach(x => x.disconnect());
+      [n.in, n.hi, n.shaper, n.comp, n.cOut, n.dOut].forEach(x => x.disconnect());
       let cur = n.in;
       if (f.eq.on) { cur.connect(n.lo); cur = n.hi; }
       if (f.dist.on) { cur.connect(n.shaper); cur = n.shaper; }
       if (f.comp.on) { cur.connect(n.comp); cur = n.comp; }
       if (f.chorus.on) { cur.connect(n.cIn); cur = n.cOut; }
       if (f.delay.on) { cur.connect(n.dIn); cur = n.dOut; }
-      if (f.reverb.on) { cur.connect(n.rIn); cur = n.rOut; }
       cur.connect(n.flt);
     }
     n.lo.gain.value = f.eq.low; n.mid.gain.value = f.eq.mid; n.hi.gain.value = f.eq.high;
@@ -92,9 +116,14 @@ L.engine = (() => {
     n.delay.delayTime.setTargetAtTime(clamp(f.delay.time * 60 / proj.bpm, 0.01, 4), now, 0.03);
     n.cLfo.frequency.value = f.chorus.rate; n.cDepth.gain.value = f.chorus.depth * 0.006; n.cWet.gain.value = f.chorus.mix;
     n.dFb.gain.value = f.delay.fb;
-    if (f.reverb.on && n._size !== f.reverb.size) { n.conv.buffer = impulse(g, f.reverb.size); n._size = f.reverb.size; }
+    reverbSend(g, n, f.reverb.on ? f.reverb.size : null);
+    n.pan.channelCountMode = f.reverb.on ? 'explicit' : 'clamped-max';
+    // One sound in the recorded kit is stereo, and while one was sounding the whole drum track jumped 3 dB (the
+    // panner passes stereo at full level, mono at 0.71 a side). Drums are mixed to mono so the kit stays level.
+    n.in.channelCountMode = t.type === 'drums' ? 'explicit' : 'max'; n.in.channelCount = t.type === 'drums' ? 1 : 2;
     // settings with drawn automation follow it instead (scheduleAuto, autoHold)
     for (const k in AUTO) if (!autoPts(t, k)) AUTO[k].prm(n).setTargetAtTime(AUTO[k].val(AUTO[k].def(t)), now, 0.02);
+    if (autoPts(t, 'bend')) n.in._bendOn = true;
     const solo = proj.tracks.some(x => x.solo), silent = t.mute || (solo && !t.solo);
     n.vol.gain.setTargetAtTime(silent ? 0 : L.gain(t.vol), now, 0.015);
   }
@@ -104,9 +133,12 @@ L.engine = (() => {
   }
 
   // ---------- voices ----------
-  // a note follows its track's pitch bend while it sounds, and lets go when it ends (or the graph would keep it alive)
-  const bendOn = (dest, src) => { if (dest._bend) dest._bend.connect(src.detune); };
-  const bendOff = (dest, src) => { if (dest._bend) try { dest._bend.disconnect(src.detune); } catch { /* already gone */ } };
+  // A note follows its track's pitch bend while it sounds, and lets go when it ends (or the graph would keep it alive).
+  // Only on tracks that use bend: following it makes every oscillator work out its pitch sample by sample.
+  const bendOn = (dest, src) => { if (dest._bend && dest._bendOn) { dest._bend.connect(src.detune); src._bent = true; } };
+  const bendOff = (dest, src) => { if (src._bent) try { dest._bend.disconnect(src.detune); } catch { /* already gone */ } };
+  // a finished note lets go of the track too; otherwise its silent filter and envelope stay in the mix and are still worked on
+  const free = (...nodes) => { for (const x of nodes) try { x.disconnect(); } catch { /* already gone */ } };
   function synthVoice(g, dest, I, pitch, vel, t) {
     const c = g.ctx, f = 440 * 2 ** ((pitch - 69) / 12), amp = c.createGain(), flt = c.createBiquadFilter();
     const mk = (type, freq, det, lvl) => {
@@ -141,7 +173,7 @@ L.engine = (() => {
         oscs.forEach(o => { try { o.stop(now + 0.06); } catch { /* already stopped */ } });
       },
     };
-    oscs[0].onended = () => { g.live.delete(v); oscs.forEach(o => bendOff(dest, o)); };
+    oscs[0].onended = () => { g.live.delete(v); oscs.forEach(o => bendOff(dest, o)); free(amp); };
     g.live.add(v);
     return v;
   }
@@ -162,7 +194,7 @@ L.engine = (() => {
       release(tr) { tr = Math.max(tr, t + 0.01); amp.gain.setTargetAtTime(0, tr, r / 4); s.stop(tr + r * 1.6 + 0.05); },
       kill() { try { s.stop(); } catch { /* not started */ } },
     };
-    s.onended = () => { g.live.delete(v); bendOff(dest, s); };
+    s.onended = () => { g.live.delete(v); bendOff(dest, s); free(amp); };
     g.live.add(v);
     return v;
   }
@@ -210,7 +242,7 @@ L.engine = (() => {
       release(tr) { tr = Math.max(tr, t + 0.02); amp.gain.setTargetAtTime(0, tr, r / 4); s.stop(tr + r * 1.6 + 0.05); },
       kill() { try { s.stop(); } catch { /* not started */ } },
     };
-    s.onended = () => { g.live.delete(v); bendOff(dest, s); };
+    s.onended = () => { g.live.delete(v); bendOff(dest, s); free(amp); };
     g.live.add(v);
     return v;
   }
@@ -259,7 +291,7 @@ L.engine = (() => {
     if (lane === 3 && dest._oh && dest._oh.t < t) dest._oh.amp.gain.setTargetAtTime(0, t, 0.012);
     if (lane === 4) dest._oh = { amp, t };
     const v = { kill() { try { src.stop(); } catch { /* not started */ } } };
-    src.onended = () => g.live.delete(v);
+    src.onended = () => { g.live.delete(v); free(last, amp); };
     g.live.add(v);
   }
 
@@ -273,7 +305,7 @@ L.engine = (() => {
     o.connect(a).connect(pre).connect(sh).connect(lp).connect(out).connect(dest);
     o.start(t); o.stop(t + 0.7 * d + 0.3);
     const v = { kill() { try { o.stop(); } catch { /* not started */ } } };
-    o.onended = () => g.live.delete(v);
+    o.onended = () => { g.live.delete(v); free(out); };
     g.live.add(v);
   }
 
@@ -284,6 +316,8 @@ L.engine = (() => {
     if (s) return sampledHit(g, dest, I, lane, vel, t, s, K);
     const c = g.ctx, d = I.decay, tune = 2 ** (I.tune / 12), out = c.createGain();
     out.gain.value = vel; out.connect(dest);
+    let alive = 0;
+    const done = () => { if (--alive === 0) free(out); }, track = src => { alive++; src.onended = done; };
     const env = (peak, dec) => {
       const a = c.createGain();
       a.gain.setValueAtTime(peak, t); a.gain.exponentialRampToValueAtTime(0.001, t + dec);
@@ -293,14 +327,14 @@ L.engine = (() => {
       const o = c.createOscillator();
       o.type = type; o.frequency.setValueAtTime(f0 * tune, t);
       if (f1) o.frequency.exponentialRampToValueAtTime(f1 * tune, t + ft);
-      o.connect(env(peak, dec)); o.start(t); o.stop(t + dec + 0.02);
+      o.connect(env(peak, dec)); o.start(t); o.stop(t + dec + 0.02); track(o);
     };
     const noise = (ftype, freq, dec, peak, q) => {
       const s = c.createBufferSource(), fl = c.createBiquadFilter();
       s.buffer = g.noise; s.loop = true; fl.type = ftype; fl.frequency.value = freq * (ftype === 'bandpass' ? tune : 1);
       if (q) fl.Q.value = q;
       const e = env(peak, dec);
-      s.connect(fl).connect(e); s.start(t, Math.random()); s.stop(t + dec + 0.05);
+      s.connect(fl).connect(e); s.start(t, Math.random()); s.stop(t + dec + 0.05); track(s);
       return e;
     };
     switch (lane) {
@@ -322,7 +356,7 @@ L.engine = (() => {
         bp.type = 'bandpass'; bp.frequency.value = 2640 * tune; bp.Q.value = 1.4;
         e.gain.setValueAtTime(0.5, t); e.gain.exponentialRampToValueAtTime(0.12, t + 0.03); e.gain.exponentialRampToValueAtTime(0.001, t + 0.35 * d);
         bp.connect(e).connect(out);
-        [540, 800].forEach(f => { const o = c.createOscillator(); o.type = 'square'; o.frequency.value = f * tune; o.connect(bp); o.start(t); o.stop(t + 0.36 * d + 0.02); });
+        [540, 800].forEach(f => { const o = c.createOscillator(); o.type = 'square'; o.frequency.value = f * tune; o.connect(bp); o.start(t); o.stop(t + 0.36 * d + 0.02); track(o); });
         break;
       }
       default: noise('highpass', 5000, 1.2 * d, 0.35); noise('bandpass', 9000, 0.6 * d, 0.2, 0.5);
@@ -354,7 +388,7 @@ L.engine = (() => {
     s.connect(gn).connect(n.in); bendOn(n.in, s);
     s.start(b2t(from), off, dur);
     const v = { kill() { try { s.stop(); } catch { /* not started */ } } };
-    s.onended = () => { g.live.delete(v); bendOff(n.in, s); };
+    s.onended = () => { g.live.delete(v); bendOff(n.in, s); free(gn); };
     g.live.add(v);
   }
 
@@ -449,7 +483,7 @@ L.engine = (() => {
   E.reconcile = () => {
     if (!G) return;
     const p = L.project, ids = new Set(p.tracks.map(t => t.id));
-    for (const [id, n] of G.tracks) if (!ids.has(id)) { n.vol.disconnect(); n.auto.disconnect(); n.cLfo.stop(); n.bend.stop(); G.tracks.delete(id); }
+    for (const [id, n] of G.tracks) if (!ids.has(id)) { reverbSend(G, n, null); n.vol.disconnect(); n.auto.disconnect(); n.cLfo.stop(); n.bend.stop(); G.tracks.delete(id); }
     p.tracks.forEach(t => { if (!G.tracks.has(t.id)) addTrack(G, t); });
     syncAll(G, p);
   };
@@ -474,7 +508,8 @@ L.engine = (() => {
   }
 
   function tick() {
-    const p = L.project, spb = 60 / p.bpm, horizon = ctx.currentTime + 0.15, lp = p.loop;
+    // notes are lined up a quarter of a second ahead, so a moment when the page is busy does not make them late
+    const p = L.project, spb = 60 / p.bpm, horizon = ctx.currentTime + 0.25, lp = p.loop;
     const looping = lp.on && lp.end - lp.start >= 0.25;
     let A = anchors[anchors.length - 1];
     const b2t = b => A.time + (b - A.beat) * spb;
@@ -533,7 +568,13 @@ L.engine = (() => {
     ensure();
     const n = G.tracks.get(t.id); if (!n) return;
     if (t.type === 'drums') { pitch = 36 + lane(pitch); drumHit(G, n.in, t.inst, pitch - 36, vel, ctx.currentTime); duckFrom(G, L.project, t, { p: pitch }, ctx.currentTime); }
-    else { if (held.has(pitch)) return; held.set(pitch, voice(G, n.in, t.inst, pitch, vel, ctx.currentTime)); }
+    else {
+      if (held.has(pitch)) return;
+      // notes played by hand always follow the pitch wheel
+      const b = n.in._bendOn; n.in._bendOn = true;
+      held.set(pitch, voice(G, n.in, t.inst, pitch, vel, ctx.currentTime));
+      n.in._bendOn = b;
+    }
     L.emit('note', { p: pitch, on: true });
     if (rec && rec.midi && rec.track === t.id) {
       const nt = { p: pitch, s: at ?? E.currentBeat(), l: 0.25, v: vel };
@@ -550,7 +591,7 @@ L.engine = (() => {
   // a MIDI keyboard's pitch wheel: -1..1, two semitones each way, on the selected track
   E.wheel = x => {
     const t = L.trackById(L.sel.track); if (!t || !G || autoPts(t, 'bend')) return;
-    const n = G.tracks.get(t.id); if (n) n.bend.offset.setTargetAtTime(x * 200, ctx.currentTime, 0.01);
+    const n = G.tracks.get(t.id); if (n) { n.in._bendOn = true; n.bend.offset.setTargetAtTime(x * 200, ctx.currentTime, 0.01); }
   };
   E.blip = (trackId, pitch) => { E.noteOn(pitch, 0.8, trackId); setTimeout(() => E.noteOff(pitch), 180); };
 
@@ -614,11 +655,10 @@ L.engine = (() => {
     if (!end && !o.allowEmpty) throw new Error('The project is empty');
     await L.lib.ready(p);
     const sr = o.sampleRate || 44100, LEAD = 0.05, from = o.from || 0, dur = o.dur ?? Math.max(0.5, end * spb + 2.5 - from);
-    const oc = new OfflineAudioContext(2, Math.ceil((dur + LEAD) * sr), sr);
+    const total = dur + LEAD, oc = new OfflineAudioContext(2, Math.ceil(total * sr), sr);
     const g = makeGraph(oc, p);
     // a short lead-in lets the output limiter settle (otherwise the first note comes out quiet); it is trimmed off below
-    const b2t = b => LEAD + b * spb - from, fromBeat = Math.max(0, from / spb);
-    scheduleRange(g, p, fromBeat, end + 1e-6, b2t, Infinity);
+    const b2t = b => LEAD + b * spb - from, t2b = t => (t - LEAD + from) / spb, fromBeat = Math.max(0, from / spb), last = end + 1e-6;
     if (fromBeat > 0) startSpanning(g, p, fromBeat, b2t, Infinity);
     scheduleAuto(g, p, fromBeat, b2t, Infinity);
     if (o.film && o.film.buffer) {
@@ -626,7 +666,25 @@ L.engine = (() => {
       s.buffer = o.film.buffer; gn.gain.value = o.film.gain ?? 1;
       s.connect(gn).connect(g.master); s.start(LEAD);
     }
-    const out = await oc.startRendering(), skip = Math.round(LEAD * sr);
+    // The notes go in a few seconds at a time while it renders, not all at once: a long song has tens of thousands
+    // of them, and building them all up front froze the page and made the render crawl.
+    const STEP = 1;
+    let done = fromBeat;
+    const upTo = t => { const b = Math.min(last, Math.max(done, t2b(t))); if (b > done) { scheduleRange(g, p, done, b, b2t, Infinity); done = b; } };
+    upTo(2 * STEP);
+    let stop;
+    const stopped = new Promise((_, rej) => { stop = rej; });
+    const plan = t => oc.suspend(t).then(async () => {
+      if (o.progress) o.progress(t / total);
+      if (o.cancelled && o.cancelled()) return stop(new Error('cancelled')); // never resumes; the context is dropped
+      upTo(t + 2 * STEP);
+      if (t + STEP < total - 0.01) plan(t + STEP);
+      await new Promise(r => setTimeout(r)); // let the page breathe
+      oc.resume();
+    });
+    if (STEP < total - 0.01) plan(STEP);
+    const out = await Promise.race([oc.startRendering(), stopped]);
+    const skip = Math.round(LEAD * sr);
     const trimmed = new AudioBuffer({ length: Math.max(1, out.length - skip), numberOfChannels: 2, sampleRate: sr });
     for (let c = 0; c < 2; c++) trimmed.copyToChannel(out.getChannelData(c).subarray(skip), c);
     return trimmed;

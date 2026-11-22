@@ -37,6 +37,7 @@ L.arr = (() => {
     ruler.innerHTML = h;
 
     const picked = new Set(L.selClips().map(r => r.clip.id));
+    win = around();
     rows.innerHTML = p.tracks.map((t, i) => `
       <div class="trow${t.id === L.sel.track ? ' sel' : ''}" data-track="${t.id}">
         <div class="thead">
@@ -46,11 +47,47 @@ L.arr = (() => {
           <input class="t-vol" type="range" min="0" max="1" step="0.005" value="${t.vol}" title="Volume">
           <div class="t-meter" data-meter="${t.id}" data-dir="x"><i></i></div>
         </div>
-        <div class="lane">${t.clips.map(c => `<div class="clip${picked.has(c.id) ? ' sel' : ''}${c.loop ? ' looped' : ''}" data-clip="${c.id}" style="left:${c.start * ppb}px;width:${Math.max(4, c.len * ppb - 1)}px;--c:var(--clip-${i % 4 + 1});--rep:${(c.loop || c.len) * ppb}px"><span>${esc(c.name)}</span><canvas></canvas><i class="c-l"></i><i class="c-r" title="Drag to change the length (adds empty space)"></i><i class="c-loop" title="Drag to repeat this clip">${L.icon('loop')}</i></div>`).join('')}${t.showAuto ? `<svg class="auto" width="${tot * ppb}" height="${TH - 1}">${autoSvg(t, tot * ppb)}</svg>` : ''}</div>
+        <div class="lane">${laneHtml(t, i, picked, tot)}</div>
       </div>`).join('');
     drawClips();
     if (L.video) L.video.lane();
+    requestAnimationFrame(refill); // in case the view moved as the page settled
   }
+
+  // Only the clips in and near the visible part of the timeline are on the page. A long song has thousands of
+  // clips, and the browser re-sorts every element on screen each frame something moves (the playhead, the
+  // meters), which made playback stutter. Scrolling brings in the clips around the new view.
+  let win = [0, Infinity];
+  // the scroll position as it will be once the browser has fitted it to the new width (it can still be the old one)
+  const left = () => Math.min(root.scrollLeft, Math.max(0, HW + total() * L.view.ppb - root.clientWidth)) / L.view.ppb;
+  function around() {
+    const ppb = L.view.ppb, w = root.clientWidth - HW;
+    if (w <= 0) return [0, Infinity];
+    const a = left(), span = w / ppb;
+    return [a - span, a + 2 * span];
+  }
+  const laneHtml = (t, i, picked, tot) => {
+    const ppb = L.view.ppb;
+    return t.clips.filter(c => c.start < win[1] && c.start + c.len > win[0]).map(c => `<div class="clip${picked.has(c.id) ? ' sel' : ''}${c.loop ? ' looped' : ''}" data-clip="${c.id}" style="left:${c.start * ppb}px;width:${Math.max(4, c.len * ppb - 1)}px;--c:var(--clip-${i % 4 + 1});--rep:${(c.loop || c.len) * ppb}px"><span>${esc(c.name)}</span><canvas></canvas><i class="c-l"></i><i class="c-r" title="Drag to change the length (adds empty space)"></i><i class="c-loop" title="Drag to repeat this clip">${L.icon('loop')}</i></div>`).join('')
+      + (t.showAuto ? `<svg class="auto" width="${tot * ppb}" height="${TH - 1}">${autoSvg(t, tot * ppb)}</svg>` : '');
+  };
+  // brings the clips around the view onto the page when it has scrolled past the ones that are there
+  function refill() {
+    if (holding) return;
+    const ppb = L.view.ppb, w = root.clientWidth - HW, a = left();
+    if (w <= 0 || (a >= win[0] && a + w / ppb <= win[1])) return;
+    win = around();
+    const picked = new Set(L.selClips().map(r => r.clip.id)), tot = total();
+    L.project.tracks.forEach((t, i) => { const lane = rows.querySelector(`[data-track="${t.id}"] .lane`); if (lane) lane.innerHTML = laneHtml(t, i, picked, tot); });
+    drawClips();
+  }
+  // not while a clip is being dragged: that would take it out from under the pointer
+  let holding = false, queued = false;
+  root.addEventListener('pointerdown', () => { holding = true; });
+  window.addEventListener('pointerup', () => { holding = false; refill(); });
+  window.addEventListener('pointercancel', () => { holding = false; });
+  root.addEventListener('scroll', () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; refill(); }); } }, { passive: true });
+  window.addEventListener('resize', () => refill());
 
   // Mute and solo, shared with the mixer strips: icons that fill in when switched on.
   L.switches = t => `<button data-act="mute" class="sw-mute${t.mute ? ' on' : ''}" title="Mute: silence this track" aria-label="Mute" aria-pressed="${t.mute}">${L.icon('mute')}</button><button data-act="solo" class="solo sw-solo${t.solo ? ' on' : ''}" title="Solo: hear only this track (and other soloed ones)" aria-label="Solo" aria-pressed="${t.solo}">${L.icon('solo')}</button>`;
@@ -99,7 +136,7 @@ L.arr = (() => {
     const r = L.clipById(el.dataset.clip), cv = el.querySelector('canvas'); if (!r) return;
     const c = r.clip, cl = c.loop || c.len, spb = L.spb();
     cv.width = clamp(Math.round(c.len * L.view.ppb), 4, 2400); cv.height = 40;
-    const k = cv.width / c.len, x = cv.getContext('2d');
+    const k = cv.width / c.len, x = cv.getContext('2d', { willReadFrequently: true }); // drawn by the processor: a graphics-card canvas per clip costs the page layers of its own
     if (r.track.type === 'audio') {
       const one = document.createElement('canvas');
       one.width = Math.max(1, Math.round(cl * k)); one.height = 40;
@@ -219,7 +256,7 @@ L.arr = (() => {
       }, () => {
         if (!box) return;
         box.remove();
-        const ids = [...rows.querySelectorAll('.clip.sel')].map(el => el.dataset.clip);
+        const ids = [...new Set([...before, ...[...rows.querySelectorAll('.clip.sel')].map(el => el.dataset.clip)])];
         if (ids.length) L.selectClips(ids); else render();
       });
       return;

@@ -78,11 +78,12 @@ L.exporter = (() => {
     const opts = loop ? { from: p.loop.start * spb, dur: (p.loop.end - p.loop.start) * spb } : {};
     if (how === 'opus') opts.sampleRate = 48000; // the Opus encoder only takes 48 kHz
     progress(0, 'Rendering the mix…');
-    const buf = await E.renderBuffer(opts);
-    progress(0.5, 'Encoding…');
+    const buf = await E.renderBuffer({ ...opts, progress: f => progress(f * 0.8, 'Rendering the mix…'), cancelled: () => cancelled });
+    progress(0.8, 'Encoding…');
+    await new Promise(r => setTimeout(r, 30)); // show it before the encoder takes over
     let blob;
     if (how === 'aiff') blob = new Blob([aiff(buf)], { type: 'audio/aiff' });
-    else if (how.startsWith('mp3')) blob = await mp3(buf, +how.split(':')[1], f => progress(0.5 + f / 2, 'Encoding MP3…'));
+    else if (how.startsWith('mp3')) blob = await mp3(buf, +how.split(':')[1], f => progress(0.8 + f / 5, 'Encoding MP3…'));
     else if (how === 'pcm-s16') blob = new Blob([L.wav(buf)], { type: 'audio/wav' });
     else blob = await encoded(buf, ext, how);
     return [blob, `${fileName()}${loop ? ' (loop)' : ''}.${ext}`];
@@ -111,7 +112,7 @@ L.exporter = (() => {
     if (!acodec) throw new Error('this browser cannot encode audio for that format');
 
     // the film's own sound goes into the mix at its Film sound level
-    progress(0.02, 'Mixing the music…');
+    progress(0.02, 'Reading the film’s own sound…');
     let film = null;
     try { film = { buffer: await E.decode(await file.arrayBuffer()), gain: m.vol }; } catch {
       try {
@@ -126,7 +127,8 @@ L.exporter = (() => {
         }
       } catch { /* no usable film sound */ }
     }
-    const mix = await E.renderBuffer({ from: m.offset, dur, sampleRate: acodec === 'opus' ? 48000 : 44100, film, allowEmpty: true });
+    const mix = await E.renderBuffer({ from: m.offset, dur, sampleRate: acodec === 'opus' ? 48000 : 44100, film, allowEmpty: true,
+      progress: f => progress(0.05 + 0.55 * f, 'Mixing the music…'), cancelled: () => cancelled });
 
     const output = new M.Output({ format, target: new M.BufferTarget() });
     const px = vt.displayWidth * vt.displayHeight;
@@ -143,12 +145,12 @@ L.exporter = (() => {
         for await (const pkt of new M.EncodedPacketSink(vt).packets()) {
           if (cancelled) throw new Error('cancelled');
           await vsrc.add(pkt, first ? { decoderConfig: cfg } : undefined); first = false;
-          progress(0.1 + 0.85 * Math.min(1, pkt.timestamp / dur), say);
+          progress(0.6 + 0.37 * Math.min(1, pkt.timestamp / dur), say);
         }
       } else {
         for await (const s of new M.VideoSampleSink(vt).samples()) {
           if (cancelled) { s.close(); throw new Error('cancelled'); }
-          await vsrc.add(s); progress(0.1 + 0.85 * Math.min(1, s.timestamp / dur), say); s.close();
+          await vsrc.add(s); progress(0.6 + 0.37 * Math.min(1, s.timestamp / dur), say); s.close();
         }
       }
       vsrc.close();
