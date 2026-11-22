@@ -52,6 +52,77 @@ L.cloud = (() => {
   }
   const ready = start();
 
+  // ---------- which copy is newest ----------
+  // Every save to the account gets a new random mark (rev, kept inside the song's data). This browser remembers,
+  // for each song, the mark and a fingerprint of the contents of the copy it last opened or saved (its base).
+  // Before saving it checks the account: a different mark with different contents means the song was changed
+  // from somewhere else since, and an older copy here must never overwrite it.
+  const newRev = () => L.uid() + L.uid();
+  const readJ = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
+  const writeJ = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full */ } };
+  const bases = () => user ? readJ('lathe.base.' + user.id) : {};
+  const setBase = (id, rev, h) => { if (!user) return; const b = bases(); b[id] = { rev: rev || null, h }; writeJ('lathe.base.' + user.id, b); };
+  // when this browser last changed each song (only used for songs from before bases were kept)
+  const edited = id => readJ('lathe.edits')[id] || 0;
+  L.on('patch', () => { if (!L.project) return; const e = readJ('lathe.edits'); e[L.project.id] = Date.now(); writeJ('lathe.edits', e); });
+  const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, k2) => (o[k2] = x[k2], o), {}) : x);
+  // a short fingerprint of a song's contents (cyrb53)
+  const hashOf = p => {
+    const s = canon({ ...p, rev: undefined, live: undefined, id: undefined });
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (let i = 0; i < s.length; i++) { const ch = s.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);
+  };
+  // has this browser changed the song since its base? (at: when the account copy was saved, for songs with no base)
+  const changedHere = (p, at) => { const b = bases()[p.id]; return b ? hashOf(p) !== b.h : edited(p.id) > at; };
+
+  async function writeRow(c, p) {
+    const rev = newRev(), data = JSON.parse(JSON.stringify(p)), h = hashOf(data);
+    const r = await c.from('songs').upsert({ id: p.id, name: p.name, data: { ...data, rev }, updated_at: new Date().toISOString() });
+    if (!r.error) setBase(p.id, rev, h);
+    return r;
+  }
+  // Before saving the open song: 'push' saves it; 'skip' means the account already has exactly this. If the account
+  // has a newer copy from another computer, that opens instead ('stop'); if both were changed, this browser's is
+  // kept as a separate song first.
+  async function upToDate(c, p) {
+    if (p.live) return 'push'; // a song made together merges changes as they happen
+    const { data: row, error } = await c.from('songs').select('updated_at,rev:data->>rev').eq('id', p.id).maybeSingle();
+    if (error || !row) return 'push';
+    const b = bases()[p.id], h = hashOf(p);
+    if (b && b.rev === (row.rev || null)) return b.h === h ? 'skip' : 'push';
+    const online = await cloudGet(p.id), oh = hashOf(online.p);
+    if (oh === h) { setBase(p.id, online.rev, h); return 'skip'; }
+    if (b && oh === b.h) return 'push'; // only saved again elsewhere, with nothing new in it
+    const mine = changedHere(p, online.at);
+    if (mine && !b) return 'push'; // changed here after the account copy was saved
+    // Both changed, or (for a song this browser has no base for yet) no way to tell which is newer: keep both
+    const both = mine || !b;
+    if (both) await keepCopy(c, p);
+    if (L.project !== p) return 'stop'; // another song was opened meanwhile
+    await getAudio(online.p);
+    await L.video.restore(online.p);
+    if (L.project !== p) return 'stop';
+    const pos = L.pos;
+    setBase(p.id, online.rev, oh);
+    L.setProject(online.p);
+    L.pos = pos;
+    L.toast(both ? `"${p.name}" ${mine ? 'was also changed on another computer' : 'is different in your account from the copy on this computer'}. The account's version is open now; the one from this computer is kept as "${p.name} (this computer)" in My songs`
+      : `Opened the newer version of "${online.p.name}" saved from another computer`, 9000);
+    return 'stop';
+  }
+
+  // keeps this browser's copy of a song as a song of its own, here and in the account
+  async function keepCopy(c, p) {
+    const copy = { ...JSON.parse(JSON.stringify(p)), id: L.songId(), name: p.name + ' (this computer)' };
+    delete copy.live;
+    try { await L.idbPut('songs', copy.id, { id: copy.id, name: copy.name, at: Date.now(), json: JSON.stringify(copy) }); } catch { /* no IndexedDB */ }
+    try { await writeRow(c, copy); } catch { /* it is safe in this browser */ }
+    return copy;
+  }
+
   const wavBlob = b => new Blob([L.wav(b)], { type: 'audio/wav' });
   const upKey = () => 'lathe.up.' + user.id;
   const uploaded = () => { try { return new Set(JSON.parse(localStorage.getItem(upKey())) || []); } catch { return new Set(); } };
@@ -117,14 +188,15 @@ L.cloud = (() => {
         try { localStorage.setItem(upKey(), JSON.stringify([...up])); } catch { /* storage full */ }
       }
       if (p.video && !p.video.key) p.video.key = L.uid();
-      const data = JSON.parse(JSON.stringify(p));
-      let { error } = await c.from('songs').upsert({ id: p.id, name: p.name, data, updated_at: new Date().toISOString() });
+      const go = await upToDate(c, p);
+      if (go === 'stop') { busy = false; failed = false; return status(); }
+      let { error } = go === 'skip' ? {} : await writeRow(c, p);
       // someone else's song with the same id (opened from their project file, or a song you were taken out of):
       // save this as a new song
       if (error && (error.code === '42501' || /row-level security/i.test(error.message))) {
         if (p.live) { delete p.live; L.toast('You are no longer in this shared song, so your copy is now a song of your own', 8000); }
         p.id = L.songId(); L.commit(); L.emit('auth', user);
-        ({ error } = await c.from('songs').upsert({ id: p.id, name: p.name, data: { ...data, id: p.id }, updated_at: new Date().toISOString() }));
+        ({ error } = await writeRow(c, p));
       }
       if (error) throw error;
       await upVideo(c, p, up);
@@ -188,8 +260,9 @@ L.cloud = (() => {
     const c = await client();
     const { data, error } = await c.from('songs').select('data,updated_at').eq('id', id).single();
     if (error) throw error;
-    data.data.id = id;
-    return { p: data.data, at: Date.parse(data.updated_at) };
+    const p = data.data, rev = p.rev || null;
+    p.id = id; delete p.rev;
+    return { p, rev, at: Date.parse(data.updated_at) };
   }
 
   // ---------- My songs dialog ----------
@@ -241,22 +314,32 @@ L.cloud = (() => {
     renderAcct();
   }
 
-  // Opens a song: the copy in this browser, unless the account has a newer one (someone else worked on it).
+  // Opens a song: the copy in this browser, unless the account's was saved from somewhere else since this browser
+  // last caught up with it, and this browser has not changed the song in the meantime.
   async function openSong(id, force) {
     if (id === L.project.id && !force) return dlg.close();
     try {
       L.toast('Opening…', 0);
-      let p = null, at = 0, online = null;
-      try { const r = await L.idbGet('songs', id); if (r) { p = JSON.parse(r.json); at = r.at; } } catch { /* not in this browser */ }
+      let p = null, online = null, kept = null;
+      try { const r = await L.idbGet('songs', id); if (r) p = JSON.parse(r.json); } catch { /* not in this browser */ }
       if (user) try { online = await cloudGet(id); } catch (err) { if (!p) throw err; }
-      if (online && (!p || online.at > at)) p = online.p;
+      if (online) {
+        const b = bases()[id];
+        // nothing changed here since this browser last caught up: the account's copy is at least as new
+        if (!p || !changedHere(p, online.at) || (b && b.rev === online.rev)) {
+          // no base yet and the two differ: nothing says which is newer, so keep this browser's as well
+          if (p && !b && hashOf(p) !== hashOf(online.p)) { await keepCopy(await client(), p); kept = p.name; }
+          if (!p || !(b && b.rev === online.rev)) p = online.p;
+          setBase(id, online.rev, b && b.rev === online.rev ? b.h : hashOf(online.p));
+        }
+      }
       if (!p) throw new Error('it is not in this browser or your account');
       if (!await getAudio(p) && user) L.toast('Some recorded audio for this song could not be found yet', 6000);
       E.stop();
       await L.video.restore(p);
       L.setProject(p);
       dlg.close();
-      L.toast('Opened ' + p.name);
+      L.toast(kept ? `Opened "${p.name}" from your account. The different copy that was on this computer is kept as "${kept} (this computer)" in My songs` : 'Opened ' + p.name, kept ? 9000 : 3500);
     } catch (err) { L.toast('Could not open that song: ' + (err.message || err), 6000); }
   }
   // starts a fresh song; the one open now is already kept in the list
@@ -311,7 +394,7 @@ L.cloud = (() => {
       if (id === L.project.id) { L.project.name = name; L.commit(); }
       else {
         if (row.here) { const p = await L.songs.get(id); p.name = name; await L.idbPut('songs', id, { id, name, at: Date.now(), json: JSON.stringify(p) }); }
-        if (row.cloud) { const c = await client(), { data } = await c.from('songs').select('data').eq('id', id).single(); if (data) await c.from('songs').update({ name, data: { ...data.data, name } }).eq('id', id); }
+        if (row.cloud) { const c = await client(), { data } = await c.from('songs').select('data').eq('id', id).single(); if (data) await c.from('songs').update({ name, data: { ...data.data, name, rev: newRev() } }).eq('id', id); }
       }
       refresh();
     } else if (a === 'del') {
@@ -344,12 +427,23 @@ L.cloud = (() => {
     clearTimeout(timer); dirty = true; busy = true; status();
     try {
       const c = await client(), p = L.project;
-      const { error } = await c.from('songs').upsert({ id: p.id, name: p.name, data: JSON.parse(JSON.stringify(p)), updated_at: new Date().toISOString() });
+      const { error } = await writeRow(c, p);
       if (error) throw error;
       busy = false; dirty = true; await sync();
       return !failed;
     } catch { busy = false; failed = true; status(); return false; }
   }
+
+  // A song's video comes from the account when this browser does not have it. On start-up the song opens before
+  // sign-in is known, so look again once it is.
+  const videoBack = async () => {
+    const p = L.project;
+    if (!user || !p || !p.video || L.video.file()) return;
+    await L.video.restore(p);
+    if (p === L.project && L.video.file()) L.emit('change');
+  };
+  L.on('auth', videoBack);
+  L.on('load', () => setTimeout(videoBack, 0));
 
   status();
   return { open, newSong, openSong, people, fetchVideo, getAudio, client, saveNow, ready, enabled, user: () => user, msg: m => { msg = m; mode = 'in'; } };
