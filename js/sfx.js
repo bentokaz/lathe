@@ -160,7 +160,7 @@ L.sfx = (() => {
   const say = (it, at) => L.toast(`${it.label} added at bar ${at / 4 + 1}${it.lead ? ' (it ends at the playhead)' : ''}. Drag it to move it`, 3500);
 
   async function addEffect(it) {
-    const E = L.engine, p = L.project, buf = await render(it, p.bpm), len = buf.duration / L.spb(), at = where(it, len);
+    const E = L.engine, p = L.project, buf = await render(it, p.bpm), len0 = L.beatsFor(L.pos, buf.duration), at = where(it, len0), len = L.beatsFor(at, buf.duration);
     let t = p.tracks.find(x => x.type === 'audio' && x.name === 'Effects' && free(x, at, at + len));
     if (!t) { t = L.arr.addTrack('audio'); t.name = 'Effects'; }
     const c = { id: L.uid(), name: it.label, start: at, len, buf: L.addBuffer(buf), offset: 0, gain: 1 };

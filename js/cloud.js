@@ -22,7 +22,7 @@ L.cloud = (() => {
   L.on('savestate', st => {
     status(st);
     // a song made together saves sooner, so recorded audio reaches the others quickly
-    if (st === 'local' && user) { dirty = true; clearTimeout(timer); timer = setTimeout(sync, L.project && L.project.live ? 900 : 2500); }
+    if (st === 'local' && user) { dirty = true; clearTimeout(timer); timer = setTimeout(sync, L.project && L.project.live ? 900 : 1200); }
     // someone else's change: they save it themselves, so this is only a safety copy
     else if (st === 'quiet' && user && !dirty) { dirty = true; clearTimeout(timer); timer = setTimeout(sync, 15000); }
   });
@@ -53,35 +53,53 @@ L.cloud = (() => {
   const ready = start();
 
   // ---------- which copy is newest ----------
-  // Every save to the account gets a new random mark (rev, kept inside the song's data). This browser remembers,
-  // for each song, the mark and a fingerprint of the contents of the copy it last opened or saved (its base).
-  // Before saving it checks the account: a different mark with different contents means the song was changed
-  // from somewhere else since, and an older copy here must never overwrite it.
+  // Every save to the account gets a new random mark (rev, kept inside the song's data). For each song this tab
+  // remembers the copy it last opened from or saved to the account (its base: the mark, a fingerprint, and the song
+  // itself). Before saving it checks the account: a different mark with different contents means the song was
+  // changed somewhere else since. Then the two are combined: the changes made here since the base go on top of
+  // the account's version. An older copy never overwrites a newer one.
+  // Each tab keeps its own base, so two tabs on one song combine their changes instead of overwriting each other;
+  // the latest is also kept in this browser for the next time the page opens.
   const newRev = () => L.uid() + L.uid();
   const readJ = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
   const writeJ = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full */ } };
   const bases = () => user ? readJ('lathe.base.' + user.id) : {};
-  const setBase = (id, rev, h) => { if (!user) return; const b = bases(); b[id] = { rev: rev || null, h }; writeJ('lathe.base.' + user.id, b); };
+  const tabBase = new Map();
+  const setBase = (id, rev, h, json) => {
+    if (!user) return;
+    const b = bases(); b[id] = { rev: rev || null, h }; writeJ('lathe.base.' + user.id, b);
+    tabBase.set(id, { rev: rev || null, h, json });
+    if (json) L.idbPut('songs', 'base:' + id, { base: true, id, rev: rev || null, json }).catch(() => {});
+  };
+  async function getBase(id) {
+    if (tabBase.has(id)) return tabBase.get(id);
+    const b = bases()[id]; if (!b) return null;
+    let json = null;
+    try { const r = await L.idbGet('songs', 'base:' + id); if (r && r.rev === b.rev) json = r.json; } catch { /* no IndexedDB */ }
+    const v = { ...b, json }; tabBase.set(id, v);
+    return v;
+  }
   // when this browser last changed each song (only used for songs from before bases were kept)
   const edited = id => readJ('lathe.edits')[id] || 0;
   L.on('patch', () => { if (!L.project) return; const e = readJ('lathe.edits'); e[L.project.id] = Date.now(); writeJ('lathe.edits', e); });
   const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, k2) => (o[k2] = x[k2], o), {}) : x);
-  // a short fingerprint of a song's contents (cyrb53)
+  // a short fingerprint of a song's contents (cyrb53). Whether it is shared (live) counts: a copy from before
+  // sharing started must not look the same as the shared one, or saving it would stop the sharing for everyone.
   const hashOf = p => {
-    const s = canon({ ...p, rev: undefined, live: undefined, id: undefined });
+    const s = canon({ ...p, rev: undefined, id: undefined });
     let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
     for (let i = 0; i < s.length; i++) { const ch = s.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
     h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
     h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
     return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);
   };
-  // has this browser changed the song since its base? (at: when the account copy was saved, for songs with no base)
-  const changedHere = (p, at) => { const b = bases()[p.id]; return b ? hashOf(p) !== b.h : edited(p.id) > at; };
+  // has this tab changed the song since its base? (at: when the account copy was saved, for songs with no base)
+  const changedHere = (p, at, b) => b ? hashOf(p) !== b.h : edited(p.id) > at;
 
   async function writeRow(c, p) {
-    const rev = newRev(), data = JSON.parse(JSON.stringify(p)), h = hashOf(data);
+    const rev = newRev(), json = JSON.stringify(p), data = JSON.parse(json), h = hashOf(data);
     const r = await c.from('songs').upsert({ id: p.id, name: p.name, data: { ...data, rev }, updated_at: new Date().toISOString() });
-    if (!r.error) setBase(p.id, rev, h);
+    if (!r.error) setBase(p.id, rev, h, json);
     return r;
   }
   // Before saving the open song: 'push' saves it; 'skip' means the account already has exactly this. If the account
@@ -91,28 +109,59 @@ L.cloud = (() => {
     if (p.live) return 'push'; // a song made together merges changes as they happen
     const { data: row, error } = await c.from('songs').select('updated_at,rev:data->>rev').eq('id', p.id).maybeSingle();
     if (error || !row) return 'push';
-    const b = bases()[p.id], h = hashOf(p);
+    const b = await getBase(p.id), h = hashOf(p);
     if (b && b.rev === (row.rev || null)) return b.h === h ? 'skip' : 'push';
     const online = await cloudGet(p.id), oh = hashOf(online.p);
-    if (oh === h) { setBase(p.id, online.rev, h); return 'skip'; }
+    if (oh === h) { setBase(p.id, online.rev, h, JSON.stringify(online.p)); return 'skip'; }
     if (b && oh === b.h) return 'push'; // only saved again elsewhere, with nothing new in it
-    const mine = changedHere(p, online.at);
+    const mine = changedHere(p, online.at, b);
     if (mine && !b) return 'push'; // changed here after the account copy was saved
-    // Both changed, or (for a song this browser has no base for yet) no way to tell which is newer: keep both
-    const both = mine || !b;
-    if (both) await keepCopy(c, p);
-    if (L.project !== p) return 'stop'; // another song was opened meanwhile
-    await getAudio(online.p);
-    await L.video.restore(online.p);
-    if (L.project !== p) return 'stop';
-    const pos = L.pos;
-    setBase(p.id, online.rev, oh);
-    L.setProject(online.p);
-    L.pos = pos;
-    L.toast(both ? `"${p.name}" ${mine ? 'was also changed on another computer' : 'is different in your account from the copy on this computer'}. The account's version is open now; the one from this computer is kept as "${p.name} (this computer)" in My songs`
-      : `Opened the newer version of "${online.p.name}" saved from another computer`, 9000);
-    return 'stop';
+    return catchUp(c, p, online, b, mine);
   }
+
+  // The account has a newer version of the open song. Unchanged here: it comes in. Changed in both places: the
+  // changes made here go on top of it ('push' then saves the result). Only for a song this browser has no earlier
+  // copy of to compare with is this browser's version kept as a song of its own.
+  async function catchUp(c, p, online, b, mine) {
+    const P = L.patch, oh = hashOf(online.p), was = JSON.stringify(p.video || null);
+    let next = online.p, how = 'theirs';
+    if (mine && b && b.json) {
+      next = JSON.parse(JSON.stringify(online.p));
+      const d = P.diff(P.snap(JSON.parse(b.json)), P.snap(p));
+      if (d) P.apply(next, d[0]);
+      how = 'both';
+    } else if (mine || !b) { await keepCopy(c, p); how = 'copy'; }
+    if (L.project !== p) return 'stop'; // another song was opened meanwhile
+    await getAudio(next);
+    const newVideo = JSON.stringify(next.video || null) !== was;
+    if (newVideo) await L.video.restore(next);
+    if (L.project !== p) return 'stop';
+    setBase(p.id, online.rev, oh, JSON.stringify(online.p));
+    // changed in place, like a change from someone working on the song with you: playback and the view carry on
+    const d = P.diff(P.snap(p), P.snap(next));
+    if (d) L.applyRemote(d[0]);
+    // shared or not: the account's say, unless it lost the mark and this copy still has it
+    const live = online.p.live || (how === 'both' ? p.live : undefined), liveChanged = (live || null) !== (p.live || null);
+    if (live) p.live = live; else delete p.live;
+    if (newVideo || liveChanged) L.emit('load');
+    L.toast(how === 'both' ? `"${p.name}" was also changed on another computer or tab. Both sets of changes are in it now`
+      : how === 'copy' ? `"${p.name}" is different in your account from the copy on this computer. The account's version is open now; the one from this computer is kept as "${p.name} (this computer)" in My songs`
+      : `Brought in the changes to "${p.name}" saved from your other computer`, how === 'copy' ? 9000 : 5000);
+    return how === 'both' ? 'push' : 'stop';
+  }
+
+  // While a song is open, look in the account every half minute (and on coming back to the tab) for changes saved
+  // from another computer or tab, so they come in before anything is changed here.
+  async function check() {
+    if (!user || busy || dirty || !L.project || L.project.live || document.hidden || L.savePending()) return;
+    busy = true;
+    try { if (await upToDate(await client(), L.project) === 'push') dirty = true; } catch { /* offline: try later */ }
+    busy = false; status();
+    if (dirty) sync();
+  }
+  setInterval(check, 30000);
+  addEventListener('focus', () => setTimeout(check, 300));
+  addEventListener('online', () => { if (dirty || failed) { failed = false; sync(); } else check(); });
 
   // keeps this browser's copy of a song as a song of its own, here and in the account
   async function keepCopy(c, p) {
@@ -251,10 +300,10 @@ L.cloud = (() => {
   async function cloudList() {
     if (!user) return [];
     const c = await client();
-    let { data, error } = await c.from('songs').select('id,name,updated_at,owner,share_code,owner_name').order('updated_at', { ascending: false });
+    let { data, error } = await c.from('songs').select('id,name,updated_at,owner,share_code,owner_name,bpm:data->bpm,vid:data->video->name').order('updated_at', { ascending: false });
     if (error) ({ data, error } = await c.from('songs').select('id,name,updated_at,owner').order('updated_at', { ascending: false }));
     if (error) throw error;
-    return data.map(r => ({ id: r.id, name: r.name, at: Date.parse(r.updated_at), theirs: r.owner !== user.id ? r.owner_name || 'someone' : null, shared: !!r.share_code }));
+    return data.map(r => ({ id: r.id, name: r.name, at: Date.parse(r.updated_at), theirs: r.owner !== user.id ? r.owner_name || 'someone' : null, shared: !!r.share_code, bpm: r.bpm || null, video: !!r.vid }));
   }
   async function cloudGet(id) {
     const c = await client();
@@ -265,11 +314,12 @@ L.cloud = (() => {
     return { p, rev, at: Date.parse(data.updated_at) };
   }
 
-  // ---------- My songs dialog ----------
+  // ---------- My songs: a page of its own, with the account beside the songs ----------
   const dlg = document.createElement('dialog');
   dlg.id = 'songs';
+  dlg.className = 'page';
   document.body.append(dlg);
-  let rows = [], note = '';
+  let rows = [], note = '', q = '', sortBy = 'recent';
   const when = t => { const d = new Date(t), now = new Date(); return d.toDateString() === now.toDateString() ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' }); };
 
   function renderAcct() {
@@ -292,27 +342,65 @@ L.cloud = (() => {
     try { local = await L.songs.list(); } catch { /* no IndexedDB */ }
     try { online = await cloudList(); note = ''; } catch { note = user ? 'Could not reach your account just now; showing songs in this browser.' : ''; }
     const map = new Map();
-    for (const r of local) map.set(r.id, { id: r.id, name: r.name, at: r.at, here: true });
+    for (const r of local) {
+      let info = {}; try { const p = JSON.parse(r.json); info = { bpm: p.bpm, tracks: p.tracks.length, video: !!p.video, len: L.b2s(Math.max(0, ...p.tracks.flatMap(t => t.clips.map(c => c.start + c.len))), p) }; } catch { /* damaged entry */ }
+      map.set(r.id, { id: r.id, name: r.name, at: r.at, here: true, ...info });
+    }
     for (const r of online) { const m = map.get(r.id); if (m) { Object.assign(m, { cloud: true, theirs: r.theirs, shared: r.shared }); m.at = Math.max(m.at, r.at); } else map.set(r.id, { ...r, cloud: true }); }
     rows = [...map.values()].sort((a, b) => b.at - a.at);
     draw();
   }
+  const mins = s => s >= 60 ? Math.floor(s / 60) + ' min ' + Math.round(s % 60) + ' s' : Math.round(s) + ' s';
   function draw() {
-    const cur = L.project.id;
-    dlg.innerHTML = `<div class="sg-head"><h2>My songs</h2><button class="ib" data-a="close" title="Close" aria-label="Close">×</button></div>
-      <div class="sg-acct"></div>
-      <div class="sg-tools"><button data-a="new">${L.icon('plus')}New song</button><button data-a="file">${L.icon('open')}Open a project file…</button></div>
-      ${note ? `<p class="sg-msg">${note}</p>` : ''}
-      <div class="sg-list">${rows.length ? rows.map(r => `
-        <div class="sg-row${r.id === cur ? ' cur' : ''}" data-id="${esc(r.id)}">
-          <button class="sg-name" data-a="open" title="${r.id === cur ? 'This song is open' : 'Open'}"><b>${esc(r.name || 'Untitled')}</b><small>${r.id === cur ? 'Open now' : when(r.at)}</small></button>
-          <span class="sg-where">${r.theirs ? 'Shared by ' + esc(r.theirs) : r.shared ? 'Shared' : r.cloud && r.here ? 'Browser + account' : r.cloud ? 'Account' : 'This browser'}</span>
-          ${user && !r.cloud && r.id === cur ? '' : user && !r.cloud ? '<button data-a="upload" title="Save this song to your account">' + L.icon('cloud') + '</button>' : ''}
-          <button data-a="rename" class="ib" title="Rename" aria-label="Rename">${L.icon('pen')}</button>
-          <button data-a="del" class="ib" title="${r.id === cur ? 'Open another song first to ' + (r.theirs ? 'leave' : 'delete') + ' this one' : r.theirs ? 'Leave this shared song' : 'Delete'}" aria-label="${r.theirs ? 'Leave' : 'Delete'}"${r.id === cur ? ' disabled' : ''}>${L.icon('trash')}</button>
-        </div>`).join('') : '<p class="sg-none">No songs yet.</p>'}</div>`;
+    const n = rows.length, online = rows.filter(r => r.cloud).length, shared = rows.filter(r => r.shared || r.theirs).length;
+    dlg.innerHTML = `<div class="sg-head"><h2>My songs</h2><button class="ib" data-a="close" title="Back to the song (Esc)" aria-label="Close">×</button></div>
+      <div class="sg-page">
+        <aside class="sg-side">
+          <h3>Account</h3>
+          <div class="sg-acct"></div>
+          <p class="sg-stats">${n} song${n === 1 ? '' : 's'}${user ? ` / ${online} in your account` : ''}${shared ? ` / ${shared} shared` : ''}</p>
+          <section class="sg-release">
+            <h3>Put your music out</h3>
+            <p>Export the open song, then upload the file:</p>
+            <div class="sg-btns"><button data-a="mp3">${L.icon('down')}MP3 for sharing</button><button data-a="wav">${L.icon('down')}WAV, full quality</button></div>
+            <ul>
+              <li><b>SoundCloud</b>: free; <a href="https://soundcloud.com/upload" target="_blank" rel="noopener">upload the file there</a>. SoundCloud shows who plays it.</li>
+              <li><b>Spotify, Apple Music and the rest</b> only take songs through a distributor such as <a href="https://www.routenote.com" target="_blank" rel="noopener">RouteNote</a>, <a href="https://www.amuse.io" target="_blank" rel="noopener">Amuse</a> or <a href="https://distrokid.com" target="_blank" rel="noopener">DistroKid</a>, which also show your play counts. Most need an adult to sign up.</li>
+            </ul>
+            <p class="sg-fine">Lathe cannot post to these services or show their numbers itself: they only allow that for apps they have approved, which run servers of their own.</p>
+          </section>
+        </aside>
+        <section class="sg-main">
+          <div class="sg-tools">
+            <button data-a="new" class="strong">${L.icon('plus')}New song</button><button data-a="file">${L.icon('open')}Open a project file…</button>
+            <input class="sg-q" type="search" placeholder="Find a song" value="${esc(q)}" aria-label="Find a song">
+            <select class="sg-sort" aria-label="Order"><option value="recent"${sortBy === 'recent' ? ' selected' : ''}>Latest first</option><option value="name"${sortBy === 'name' ? ' selected' : ''}>By name</option></select>
+          </div>
+          ${note ? `<p class="sg-msg">${note}</p>` : ''}
+          <div class="sg-list"></div>
+        </section>
+      </div>`;
+    drawList();
     renderAcct();
   }
+  function drawList() {
+    const cur = L.project.id, box = dlg.querySelector('.sg-list'); if (!box) return;
+    const list = rows.filter(r => !q || (r.name || '').toLowerCase().includes(q.toLowerCase()))
+      .sort(sortBy === 'name' ? (a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true }) : (a, b) => b.at - a.at);
+    box.innerHTML = list.length ? list.map(r => `
+        <div class="sg-row${r.id === cur ? ' cur' : ''}" data-id="${esc(r.id)}">
+          <button class="sg-name" data-a="open" title="${r.id === cur ? 'This song is open' : 'Open it'}"><b>${esc(r.name || 'Untitled')}</b><small>${r.id === cur ? 'Open now' : when(r.at)}</small></button>
+          <span class="sg-where">${[r.theirs ? 'Shared by ' + esc(r.theirs) : r.shared ? 'Shared' : r.cloud && r.here ? 'Browser + account' : r.cloud ? 'Account' : 'This browser', r.bpm ? r.bpm + ' BPM' : '', r.len ? mins(r.len) : '', r.tracks ? r.tracks + ' track' + (r.tracks > 1 ? 's' : '') : '', r.video ? 'video' : ''].filter(Boolean).join(' / ')}</span>
+          <span class="sg-acts">
+            ${user && !r.cloud && r.id !== cur ? '<button data-a="upload" class="ib" title="Save this song to your account" aria-label="Save to account">' + L.icon('cloud') + '</button>' : ''}
+            <button data-a="rename" class="ib" title="Rename" aria-label="Rename">${L.icon('pen')}</button>
+            <button data-a="dup" class="ib" title="Make a copy to try something out" aria-label="Duplicate">${L.icon('dup')}</button>
+            <button data-a="del" class="ib" title="${r.id === cur ? 'Open another song first to ' + (r.theirs ? 'leave' : 'delete') + ' this one' : r.theirs ? 'Leave this shared song' : 'Delete'}" aria-label="${r.theirs ? 'Leave' : 'Delete'}"${r.id === cur ? ' disabled' : ''}>${L.icon('trash')}</button>
+          </span>
+        </div>`).join('') : `<p class="sg-none">${rows.length ? 'No song is called that.' : 'No songs yet.'}</p>`;
+  }
+  dlg.addEventListener('input', e => { if (e.target.classList.contains('sg-q')) { q = e.target.value; drawList(); } });
+  dlg.addEventListener('change', e => { if (e.target.classList.contains('sg-sort')) { sortBy = e.target.value; drawList(); } });
 
   // Opens a song: the copy in this browser, unless the account's was saved from somewhere else since this browser
   // last caught up with it, and this browser has not changed the song in the meantime.
@@ -320,17 +408,25 @@ L.cloud = (() => {
     if (id === L.project.id && !force) return dlg.close();
     try {
       L.toast('Opening…', 0);
-      let p = null, online = null, kept = null;
+      let p = null, online = null, kept = null, merged = false;
       try { const r = await L.idbGet('songs', id); if (r) p = JSON.parse(r.json); } catch { /* not in this browser */ }
       if (user) try { online = await cloudGet(id); } catch (err) { if (!p) throw err; }
       if (online) {
-        const b = bases()[id];
-        // nothing changed here since this browser last caught up: the account's copy is at least as new
-        if (!p || !changedHere(p, online.at) || (b && b.rev === online.rev)) {
-          // no base yet and the two differ: nothing says which is newer, so keep this browser's as well
+        const b = await getBase(id), J = JSON.stringify(online.p);
+        if (p && b && b.rev === online.rev) { /* the account has not moved on: this browser's copy is the newest */ }
+        else if (!p || !changedHere(p, online.at, b)) {
+          // nothing changed here since this browser last caught up: the account's copy is at least as new
+          // (no base yet and the two differ: nothing says which is newer, so keep this browser's as well)
           if (p && !b && hashOf(p) !== hashOf(online.p)) { await keepCopy(await client(), p); kept = p.name; }
-          if (!p || !(b && b.rev === online.rev)) p = online.p;
-          setBase(id, online.rev, b && b.rev === online.rev ? b.h : hashOf(online.p));
+          p = online.p;
+          setBase(id, online.rev, hashOf(online.p), J);
+        } else if (b && b.json) {
+          // changed here and in the account: this browser's changes go on top of the account's version
+          const P = L.patch, d = P.diff(P.snap(JSON.parse(b.json)), P.snap(p)), next = JSON.parse(J);
+          if (d) P.apply(next, d[0]);
+          if (!next.live && p.live) next.live = p.live;
+          setBase(id, online.rev, hashOf(online.p), J);
+          p = next; merged = true;
         }
       }
       if (!p) throw new Error('it is not in this browser or your account');
@@ -338,6 +434,7 @@ L.cloud = (() => {
       E.stop();
       await L.video.restore(p);
       L.setProject(p);
+      if (merged) { dirty = true; sync(); }
       dlg.close();
       L.toast(kept ? `Opened "${p.name}" from your account. The different copy that was on this computer is kept as "${kept} (this computer)" in My songs` : 'Opened ' + p.name, kept ? 9000 : 3500);
     } catch (err) { L.toast('Could not open that song: ' + (err.message || err), 6000); }
@@ -375,6 +472,14 @@ L.cloud = (() => {
     else if (a === 'new') { await newSong(); dlg.close(); L.toast('New song started. Your other songs are in File, My songs'); }
     else if (a === 'file') { dlg.close(); $('#f-open').click(); }
     else if (a === 'open') openSong(id);
+    else if (a === 'mp3' || a === 'wav') { dlg.close(); L.exporter.open('audio', a === 'mp3' ? 'mp3-320' : 'wav16'); }
+    else if (a === 'dup') {
+      let p = id === L.project.id ? JSON.parse(JSON.stringify(L.project)) : row.here ? await L.songs.get(id) : (await cloudGet(id)).p;
+      p = { ...p, id: L.songId(), name: (p.name || 'Untitled') + ' copy' }; delete p.live;
+      try { await L.idbPut('songs', p.id, { id: p.id, name: p.name, at: Date.now(), json: JSON.stringify(p) }); } catch { /* no IndexedDB */ }
+      if (user) try { await writeRow(await client(), p); } catch { /* it is in this browser */ }
+      L.toast(`Made "${p.name}"`); refresh();
+    }
     else if (a === 'out' || a === 'outclear') {
       if (a === 'outclear') {
         if (!await L.ask('Remove the songs that are saved in your account from this browser, then sign out? They stay in your account.', 'Sign out and clear')) return;
@@ -386,7 +491,7 @@ L.cloud = (() => {
       user = null; refresh(); status();
     } else if (a === 'upload') {
       const p = await L.songs.get(id);
-      const { error } = await (await client()).from('songs').upsert({ id, name: p.name, data: p, updated_at: new Date().toISOString() });
+      const { error } = await writeRow(await client(), p);
       L.toast(error ? 'Could not save it to your account: ' + error.message : `"${p.name}" saved to your account`, 5000);
       refresh();
     } else if (a === 'rename') {
@@ -418,7 +523,7 @@ L.cloud = (() => {
 
   // leaving with a change not yet written down: let the browser ask
   addEventListener('beforeunload', e => { if (L.savePending() || (user && (dirty || busy))) { e.preventDefault(); e.returnValue = ''; } });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && user && dirty) sync(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && user && dirty) sync(); else if (!document.hidden) setTimeout(check, 300); });
 
   // saves the open song to the account now, even if it is still empty (to share it)
   async function saveNow() {

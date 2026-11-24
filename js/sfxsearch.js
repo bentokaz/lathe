@@ -117,7 +117,7 @@ L.sfxSearch = (() => {
     L.toast('Adding ' + short(it.title) + '…', 0);
     try {
       const ab = await (await fetch(it.url)).arrayBuffer(), buf = await L.engine.decode(ab);
-      const at = Math.max(0, beat ?? Math.round(L.pos * 4) / 4), len = buf.duration / L.spb();
+      const at = Math.max(0, beat ?? Math.round(L.pos * 4) / 4), len = L.beatsFor(at, buf.duration);
       const free = t => !t.clips.some(c => c.start < at + len - 1e-6 && c.start + c.len > at + 1e-6);
       let t = track && track.type === 'audio' ? track : p.tracks.find(x => x.type === 'audio' && x.name === 'Effects' && free(x));
       if (!t) { t = L.arr.addTrack('audio'); t.name = 'Effects'; }

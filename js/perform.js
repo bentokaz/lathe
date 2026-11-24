@@ -44,7 +44,7 @@ L.perf = (() => {
   function start() {
     idx = 0; next = null;
     let wait = 0;
-    if (E.playing) { const b = E.currentBeat(); next = grid(b); wait = (next - b) * L.spb() * 1000; }
+    if (E.playing) { const b = E.currentBeat(); next = grid(b); wait = (L.b2s(next) - L.b2s(b)) * 1000; }
     timer = setTimeout(step, wait);
   }
   function step() {
@@ -56,14 +56,14 @@ L.perf = (() => {
     else if (S.arp === 'Up-down') { const cyc = Math.max(1, 2 * n - 2), k = idx % cyc; p = ps[k < n ? k : cyc - k]; }
     else p = ps[Math.floor(Math.random() * n)];
     idx++;
-    const ms = S.rate * L.spb() * 1000, vel = Math.max(...[...held.values()].filter(h => h.arp).map(h => h.vel));
+    const ms = S.rate * L.spb(E.playing ? E.currentBeat() : L.pos) * 1000, vel = Math.max(...[...held.values()].filter(h => h.arp).map(h => h.vel));
     // while the transport runs, steps sit exactly on the grid (and are recorded there)
     if (E.playing) { const b = E.currentBeat(); if (next === null || next - b > S.rate * 1.5 || next < b - S.rate) next = grid(b); } else next = null;
     const at = next ?? undefined;
     E.noteOn(p, vel, undefined, at);
     setTimeout(() => E.noteOff(p, at === undefined ? undefined : at + S.rate * 0.8), ms * 0.8);
     let wait = ms;
-    if (next !== null) { next += S.rate; wait = Math.max(5, (next - E.currentBeat()) * L.spb() * 1000); }
+    if (next !== null) { next += S.rate; wait = Math.max(5, (L.b2s(next) - L.b2s(E.currentBeat())) * 1000); }
     timer = setTimeout(step, wait);
   }
 

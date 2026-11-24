@@ -39,7 +39,8 @@ L.panels = (() => {
     ['delay', 'Delay', [['fx.delay.time', 'Time', 0.125, 2, 0.125, v => v + ' beat'], ['fx.delay.fb', 'Feedback', 0, 0.9, 0.01, pct], ['fx.delay.mix', 'Mix', 0, 1, 0.01, pct]]],
     ['reverb', 'Reverb', [['fx.reverb.size', 'Size', 0.3, 6, 0.1, v => v.toFixed(1) + ' s'], ['fx.reverb.mix', 'Mix', 0, 1, 0.01, pct]]],
   ];
-  const DEFS = Object.fromEntries([...SYNTH, SAMPLED[0], STRUM, ...PLUCK, ...KIT, ...FX.flatMap(f => f[2])].filter(Array.isArray).map(d => [d[0], d]));
+  const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const DEFS = Object.fromEntries([...SYNTH, SAMPLED[0], STRUM, ['inst.start', 'Start', 0, 20, 0.01, sec], ...PLUCK, ...KIT, ...FX.flatMap(f => f[2])].filter(Array.isArray).map(d => [d[0], d]));
   const NOTE = { duck: 'Turns this track down each time the kick (or the track you pick) plays, then lets it swell back. Deep and slow gives the pumping sound of dance music.', muffle: 'Sounds like the music is in the next room. Draw it changing over time with the Muffle automation lane.' };
 
   const get = (t, path) => path.split('.').reduce((o, k) => o[k], t);
@@ -59,8 +60,17 @@ L.panels = (() => {
     if (!t) { insp.innerHTML = '<div class="i-empty">No track selected</div>'; return; }
     const i = L.project.tracks.indexOf(t);
     let inst;
-    const sound = `<div class="prm sel2"><span>Sound</span><button class="i-sound" data-a="browse" title="Open the sound library"><b>${esc(t.inst ? t.inst.preset || 'Standard' : '')}</b>${L.icon('browse')}</button></div>`;
-    if (t.type === 'synth' && t.inst.pluck) {
+    const sound = `<div class="prm sel2"><span>Sound</span><button class="i-sound" data-a="browse" title="Open the sound library"><b>${esc(t.inst ? t.inst.preset || 'Standard' : '')}</b>${L.icon('browse')}</button></div>`
+      + (t.type === 'synth' && !t.inst.smp ? `<button class="i-own" data-a="sampler" title="Play any sound on the keys: a file, or a recording in this song">${L.icon('open')} Use your own sound (sampler)…</button>` : '');
+    if (t.type === 'synth' && t.inst.smp) {
+      const b = L.buffers.get(t.inst.smp), dur = b ? b.duration : 0;
+      inst = `<div class="prm sel2"><span>Sound</span><button class="i-sound" data-a="sampler" title="Pick another sound"><b>${esc(t.inst.smpName || 'Sample')}</b>${L.icon('open')}</button></div>
+        <p class="i-note">Sampler: your sound, played higher or lower on each key. ${b ? `${dur.toFixed(2)} s long; on ${NOTES[(t.inst.root ?? 60) % 12]}${Math.floor((t.inst.root ?? 60) / 12) - 1} it plays as recorded.` : 'The sound is still loading.'}</p>
+        <label class="prm sel2"><span>Its own note</span><select data-sm="root" title="The key that plays the sound at its own pitch">${Array.from({ length: 73 }, (_, k) => k + 24).map(k => `<option value="${k}"${k === (t.inst.root ?? 60) ? ' selected' : ''}>${NOTES[k % 12]}${Math.floor(k / 12) - 1}</option>`).join('')}</select></label>
+        <label class="prm sel2"><span>Plays</span><select data-sm="mode"><option value="held"${t.inst.mode !== 'shot' ? ' selected' : ''}>While the key is held</option><option value="shot"${t.inst.mode === 'shot' ? ' selected' : ''}>The whole sound, every time</option></select></label>
+        ${t.inst.mode !== 'shot' ? `<label class="prm sel2"><span>Loop</span><select data-sm="loop"><option value="">No: once through</option><option value="1"${t.inst.loop ? ' selected' : ''}>Yes, while held</option></select></label>` : ''}
+        ${[['inst.start', 'Start', 0, Math.max(0.01, Math.min(dur - 0.01, 20)), 0.01, sec], ['inst.a', 'Attack', 0.001, 2, 0, sec, true], SYNTH[9], SAMPLED[0], STRUM].map(d => row(t, d)).join('')}`;
+    } else if (t.type === 'synth' && t.inst.pluck) {
       inst = `${sound}<p class="i-note">Modelled plucked string. Chords are strummed string by string; set Strum to off for a block chord.</p>${PLUCK.map(d => row(t, d)).join('')}`;
     } else if (t.type === 'synth' && t.inst.sf && L.lib.choir(t.inst.sf)) {
       inst = `${sound}<p class="i-note">Real singers, recorded one note at a time on Mellotron tape. Long notes hold for as long as you like.</p>${SAMPLED.slice(0, 2).map(d => row(t, d)).join('')}`;
@@ -79,7 +89,7 @@ L.panels = (() => {
     insp.innerHTML = `
       <div class="i-head"><span class="i-no">${pad(i + 1, 2)}</span><input class="i-name" value="${esc(t.name)}" spellcheck="false" aria-label="Track name"></div>
       <div class="i-acts"><button class="ib" data-a="up" title="Move track up" aria-label="Move track up">${L.icon('up')}</button><button class="ib" data-a="down" title="Move track down" aria-label="Move track down">${L.icon('down')}</button><button class="ib" data-a="dup" title="Duplicate track" aria-label="Duplicate track">${L.icon('dup')}</button><button class="ib" data-a="del" title="Delete track" aria-label="Delete track">${L.icon('trash')}</button></div>
-      <section><h3>${t.type === 'synth' ? (t.inst.sf ? 'Instrument' : 'Synth') : t.type === 'drums' ? 'Drum kit' : 'Input'}</h3>${inst}</section>
+      <section><h3>${t.type === 'synth' ? (t.inst.smp ? 'Sampler' : t.inst.sf ? 'Instrument' : 'Synth') : t.type === 'drums' ? 'Drum kit' : 'Input'}</h3>${inst}</section>
       <section><h3>Effects <small>${FX.filter(f => t.fx[f[0]].on).length} of ${FX.length} on</small></h3>
         ${FX.map(([k, name, defs]) => `<div class="fx${t.fx[k].on ? ' on' : ''}"><button class="fx-t" data-fx="${k}"><b></b>${name}</button>${t.fx[k].on ? (NOTE[k] ? `<p class="i-note">${NOTE[k]}</p>` : '') + defs.map(d => row(t, d)).join('') : ''}</div>`).join('')}
       </section>`;
@@ -95,6 +105,7 @@ L.panels = (() => {
     const t = L.trackById(L.sel.track), el = e.target;
     if (el.classList.contains('i-name')) t.name = el.value || 'Track';
     else if (el.dataset.fs) set(t, el.dataset.fs, el.value);
+    else if (el.dataset.sm) { const k = el.dataset.sm; t.inst[k] = k === 'root' ? +el.value : k === 'loop' ? !!el.value : el.value; }
     else if (el.dataset.s === 'preset') { if (L.PRESETS[el.value]) t.inst = { preset: el.value, ...L.PRESETS[el.value] }; }
     else if (el.dataset.s) t.inst[el.dataset.s] = el.value;
     else if (!el.dataset.p) return;
@@ -106,6 +117,7 @@ L.panels = (() => {
     if (fx) { t.fx[fx.dataset.fx].on = !t.fx[fx.dataset.fx].on; return L.commit(); }
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
     if (a === 'browse') return L.showTab('sounds');
+    if (a === 'sampler') return pickSample(t);
     if (a === 'up' && i > 0) [ts[i - 1], ts[i]] = [ts[i], ts[i - 1]];
     else if (a === 'down' && i < ts.length - 1) [ts[i + 1], ts[i]] = [ts[i], ts[i + 1]];
     else if (a === 'dup') return L.arr.dupTrack(t);
@@ -113,6 +125,53 @@ L.panels = (() => {
     else return;
     L.commit();
   });
+
+  // ---------- sampler: choosing its sound ----------
+  const pick = document.createElement('dialog');
+  pick.id = 'smp'; document.body.append(pick);
+  const fileIn = Object.assign(document.createElement('input'), { type: 'file', accept: 'audio/*,video/*', hidden: true });
+  document.body.append(fileIn);
+  let pickFor = null;
+  // the sound's own pitch, if it has one (a sung or played note); otherwise middle C
+  const rootOf = b => {
+    try {
+      const fr = L.hum.track(b).frames.filter(f => f.p !== null).map(f => f.p).sort((x, y) => x - y);
+      return fr.length >= 8 ? Math.round(fr[fr.length >> 1]) : 60;
+    } catch { return 60; }
+  };
+  function useSample(t, id, name) {
+    const b = L.buffers.get(id), was = t.inst;
+    t.inst = { preset: 'Sampler', smp: id, smpName: name.slice(0, 40), root: b ? rootOf(b) : 60, mode: b && b.duration < 1.2 ? 'shot' : 'held', loop: false, start: 0, a: 0.005, r: 0.3, gain: 1, strum: was.strum || 0 };
+    L.commit();
+    L.toast(`${t.name} now plays "${t.inst.smpName}". It sounds as recorded on ${NOTES[t.inst.root % 12]}${Math.floor(t.inst.root / 12) - 1}`, 6000);
+    L.engine.blip(t.id, t.inst.root);
+  }
+  function pickSample(t) {
+    pickFor = t;
+    const recs = [];
+    for (const tr of L.project.tracks) for (const c of tr.clips) if (c.buf && L.buffers.get(c.buf) && !recs.some(r => r.id === c.buf)) recs.push({ id: c.buf, name: c.name || tr.name, dur: L.buffers.get(c.buf).duration });
+    pick.innerHTML = `<div class="sg-head"><h2>Sampler sound</h2><button class="ib" data-a="close" aria-label="Close">×</button></div>
+      <p class="fb-how">Any short sound works: a sung note, a clap, a word, a note from a real instrument. It plays at its own pitch on the key Lathe finds for it, and higher or lower on the others.</p>
+      <button class="strong" data-a="file">${L.icon('open')} Choose a sound file…</button>
+      ${recs.length ? `<h3>Or a recording in this song</h3><ul class="smp-list">${recs.map(r => `<li><button data-id="${esc(r.id)}" data-n="${esc(r.name)}">${esc(r.name)} <small>${r.dur.toFixed(1)} s</small></button></li>`).join('')}</ul>` : ''}`;
+    pick.showModal();
+  }
+  pick.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.a === 'close') pick.close();
+    else if (b.dataset.a === 'file') fileIn.click();
+    else if (b.dataset.id) { pick.close(); useSample(pickFor, b.dataset.id, b.dataset.n); }
+  });
+  fileIn.onchange = async () => {
+    const f = fileIn.files[0]; fileIn.value = ''; if (!f || !pickFor) return;
+    pick.close(); L.toast('Loading ' + f.name + '…', 0);
+    try {
+      let buf = await L.files.decodeAudioFile(f);
+      // a long file: the first 30 seconds is plenty for a sampler
+      if (buf.duration > 30) { const n = Math.floor(30 * buf.sampleRate), cut = new AudioBuffer({ length: n, numberOfChannels: buf.numberOfChannels, sampleRate: buf.sampleRate }); for (let c = 0; c < buf.numberOfChannels; c++) cut.copyToChannel(buf.getChannelData(c).subarray(0, n), c); buf = cut; }
+      useSample(pickFor, L.addBuffer(buf), f.name.replace(/\.[^.]+$/, ''));
+    } catch (err) { L.toast('Could not read that file: ' + err.message, 6000); }
+  };
 
   // ---------- mixer ----------
   function renderMixer() {

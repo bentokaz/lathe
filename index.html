@@ -39,7 +39,7 @@
 
   <div id="tempo">
     <label for="bpm">Tempo</label>
-    <input id="bpm" type="number" min="40" max="240" step="1">
+    <input id="bpm" type="number" min="40" max="240" step="1" title="The tempo the song starts at. To change the tempo later in the song, right-click the ruler above the tracks where it should change">
     <span>BPM&ensp;4/4</span>
     <button id="b-metro" title="Metronome click on or off (M)" aria-label="Metronome"><svg viewBox="0 0 16 16"><path d="M6 1h4l3 14H3zM7.4 3L5.2 13h5.6L8.6 3z"/><rect x="7.5" y="5" width="1" height="7" transform="rotate(18 8 12)"/></svg></button>
   </div>
@@ -207,6 +207,7 @@
 <script src="js/util.js"></script>
 <script src="js/state.js"></script>
 <script src="js/engine.js"></script>
+<script src="js/hum.js"></script>
 <script src="js/perform.js"></script>
 <script src="js/sfx.js"></script>
 <script src="js/sfxsearch.js"></script>

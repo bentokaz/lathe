@@ -20,6 +20,9 @@ Made by bentokaz as a school project.
 - **Mixer** with EQ, distortion (warm, hard clip, fuzz or bitcrush), muffle, compressor, sidechain, chorus, delay and reverb on every track, plus mute and solo. Sidechain turns a track down each time the kick (or any track you pick) plays.
 - **Automation** for volume, pan, muffle, pitch bend, reverb and echo, drawn as a line on each track. A MIDI keyboard's pitch wheel bends the selected track too.
 - **Recording** of notes from the keyboard, or audio from a microphone.
+- **Hum to notes**: press **Hum** on the Keys tab and hum or sing a tune while the song plays. It becomes notes on the track, on the beat and in the song's key; blips, wobbly "uhh"s, breaths and stray squeaks are left out.
+- **Sampler**: any sound (a file, or a recording in the song) played up and down the keyboard. Lathe finds the note it was recorded on; it can play while a key is held, loop, or play through every time.
+- **Tempo changes**: right-click the ruler to change the tempo from that point on. Playback, export, video and MIDI all follow.
 - **Import**:
   - audio: WAV, AIFF, MP3, AAC/M4A, FLAC, OGG and Opus;
   - MIDI;
@@ -32,9 +35,9 @@ Made by bentokaz as a school project.
 
   Exports render faster than real time.
 - **Video scoring**: add a film and Lathe finds the cuts between shots by itself; clips, the playhead and the loop snap to them (and to your own markers) as you drag. Drop markers on the moments to hit, watch it full screen with the music, and export the film with the music.
-- **My songs**: every song is kept in the browser, with an optional account to open them anywhere (videos included). A share link gives a friend their own copy.
-- **Work together**: **Share** makes an invite link. Everyone who opens it and signs in works on the same song at the same time: each change shows up for the others as it happens, recorded audio included. Coloured initials show who is here, and an outline marks the track and clip each person has picked. Undo only takes back your own changes. The owner can take people out or stop sharing, and anyone who leaves keeps a copy as a song of their own.
-- **Feedback** from the button in the top bar, without signing in to anything.
+- **My songs**: a page with every song (search, sort, duplicate, rename) and the account, kept in the browser and, with an optional account, online to open anywhere (videos included). Changes made on two computers or in two tabs are combined, never lost, and an open song picks up changes from elsewhere by itself. It also shows how to put a song on SoundCloud or Spotify. A share link gives a friend their own copy.
+- **Work together**: **Share** makes an invite link. Everyone who opens it and signs in works on the same song at the same time: each change shows up for the others as it happens, recorded audio included. Coloured initials show who is here, everyone's pointer moves on the timeline and in the editor, and an outline marks the track and clip each person has picked. Undo only takes back your own changes. The owner can take people out or stop sharing, and anyone who leaves keeps a copy as a song of their own.
+- **Feedback** from the button in the top bar, without signing in to anything, with pictures or files attached (paste a screenshot straight in).
 - **Tutorial**: 16 steps (gear menu, or the start screen).
 - **14 colour themes** (gear menu).
 
@@ -101,6 +104,12 @@ create table public.feedback (
 alter table public.feedback enable row level security;
 create policy "Anyone can send feedback" on public.feedback for insert to anon, authenticated with check (true);
 grant insert on public.feedback to anon, authenticated;
+-- Files attached to feedback: anyone can add one (up to 10 MB; pictures, video, sound, PDF, text), only the owner opens them (Storage, feedback)
+alter table public.feedback add column if not exists files text[];
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('feedback', 'feedback', false, 10485760, array['image/*', 'video/*', 'audio/*', 'application/pdf', 'application/json', 'text/plain'])
+on conflict (id) do nothing;
+create policy "Anyone can attach files to feedback" on storage.objects for insert to anon, authenticated with check (bucket_id = 'feedback');
 
 -- Working together: the owner of a song makes an invite link; whoever opens it and signs in joins the song
 alter table public.songs add column if not exists share_code text;
@@ -160,7 +169,7 @@ create policy "Audio of people you make songs with" on storage.objects for selec
 
 An account stores only an email address, a password (handled by Supabase, never seen by Lathe) and the songs.
 
-A song's video goes into the account too. The free plan takes files up to 50 MB, so a bigger video is shrunk to a smaller copy for the account; the computer it was added on keeps the original. Feedback sent from the app appears in **Table Editor, feedback**.
+A song's video goes into the account too. The free plan takes files up to 50 MB, so a bigger video is shrunk to a smaller copy for the account; the computer it was added on keeps the original. Feedback sent from the app appears in **Table Editor, feedback**; files attached to it are in **Storage, feedback**, in the folders its `files` column names.
 
 ## Credits
 

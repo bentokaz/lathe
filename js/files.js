@@ -68,8 +68,9 @@ L.files = (() => {
   function exportMidi() {
     const p = L.project, tracks = p.tracks.filter(t => t.type !== 'audio' && t.clips.length);
     if (!tracks.length) return L.toast('There are no notes to export');
-    const tick = b => Math.round(b * PPQ), us = Math.round(60e6 / p.bpm);
-    const head = chunk([{ t: 0, o: 0, d: text(3, p.name) }, { t: 0, o: 0, d: [0xff, 0x51, 3, (us >> 16) & 255, (us >> 8) & 255, us & 255] }, { t: 0, o: 0, d: [0xff, 0x58, 4, 4, 2, 24, 8] }]);
+    const tick = b => Math.round(b * PPQ), tempo = (t, bpm) => { const us = Math.round(60e6 / bpm); return { t, o: 0, d: [0xff, 0x51, 3, (us >> 16) & 255, (us >> 8) & 255, us & 255] }; };
+    // the starting tempo, then each change in the song
+    const head = chunk([{ t: 0, o: 0, d: text(3, p.name) }, tempo(0, p.bpm), { t: 0, o: 0, d: [0xff, 0x58, 4, 4, 2, 24, 8] }, ...(p.tempo || []).filter(([b]) => b > 0).map(([b, v]) => tempo(tick(b), v))]);
     const CH = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15]; // channel 10 (index 9) is for drums
     let chan = 0;
     const body = tracks.map(t => {

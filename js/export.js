@@ -73,9 +73,9 @@ L.exporter = (() => {
   }
 
   async function exportAudio(progress) {
-    const [, , ext, how] = AUDIO.find(a => a[0] === audioFmt), p = L.project, spb = L.spb();
+    const [, , ext, how] = AUDIO.find(a => a[0] === audioFmt), p = L.project;
     const loop = range === 'loop' && p.loop.on;
-    const opts = loop ? { from: p.loop.start * spb, dur: (p.loop.end - p.loop.start) * spb } : {};
+    const opts = loop ? { from: L.b2s(p.loop.start), dur: L.b2s(p.loop.end) - L.b2s(p.loop.start) } : {};
     if (how === 'opus') opts.sampleRate = 48000; // the Opus encoder only takes 48 kHz
     progress(0, 'Rendering the mix…');
     const buf = await E.renderBuffer({ ...opts, progress: f => progress(f * 0.8, 'Rendering the mix…'), cancelled: () => cancelled });
@@ -211,7 +211,8 @@ L.exporter = (() => {
   dlg.addEventListener('change', e => { const k = e.target.dataset.x; if (k) { if (k === 'audioFmt') audioFmt = e.target.value; if (k === 'videoFmt') videoFmt = e.target.value; if (k === 'range') range = e.target.value; } });
   dlg.addEventListener('cancel', e => { if (busy) { e.preventDefault(); cancelled = true; } });
 
-  function open(k) { if (k) kind = k; draw(); dlg.showModal(); }
+  // k: what to export; fmt: an audio format to start on (My songs uses it for "export as MP3")
+  function open(k, fmt) { if (k) kind = k; if (fmt && AUDIO.some(a => a[0] === fmt)) audioFmt = fmt; draw(); dlg.showModal(); }
   $('#b-export').onclick = () => open();
   return { open, lib };
 })();

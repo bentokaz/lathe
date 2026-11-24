@@ -28,16 +28,16 @@ L.ed = (() => {
 
   // ---------- audio clip view ----------
   function renderAudio({ clip: c }) {
-    const buf = L.buffers.get(c.buf), spb = L.spb();
+    const buf = L.buffers.get(c.buf), secs = L.b2s(c.start + cl(c)) - L.b2s(c.start);
     host.innerHTML = `<div class="ed-bar">
         <span class="lbl">Clip</span><input class="ed-name" value="${esc(c.name)}" spellcheck="false">
         <span class="lbl">Gain</span><input class="ed-gain" type="range" min="0" max="2" step="0.01" value="${c.gain ?? 1}"><output>${L.db(c.gain ?? 1)} dB</output>
         <button class="ib" data-a="split" title="Split at the playhead (Ctrl+E)" aria-label="Split">${L.icon('cut')}</button><button class="ib" data-a="dup" title="Duplicate clip (Ctrl+D)" aria-label="Duplicate">${L.icon('dup')}</button><button class="ib" data-a="del" title="Delete clip (Delete)" aria-label="Delete">${L.icon('trash')}</button>
-        <span class="ed-hint">${buf ? `${(cl(c) * spb).toFixed(2)} s${c.loop ? ', repeating' : ''} of ${buf.duration.toFixed(2)} s / ${buf.sampleRate} Hz / ${buf.numberOfChannels} ch` : 'Audio data missing'}</span>
+        <span class="ed-hint">${buf ? `${secs.toFixed(2)} s${c.loop ? ', repeating' : ''} of ${buf.duration.toFixed(2)} s / ${buf.sampleRate} Hz / ${buf.numberOfChannels} ch` : 'Audio data missing'}</span>
       </div><div class="ed-wave"><canvas></canvas></div>`;
     const cv = host.querySelector('canvas'), box = cv.parentElement;
     cv.width = Math.max(200, box.clientWidth); cv.height = Math.max(60, box.clientHeight);
-    L.drawWave(cv, buf, c.offset, c.offset + cl(c) * spb, getComputedStyle(document.documentElement).getPropertyValue('--paper').trim() || '#d8d3c7');
+    L.drawWave(cv, buf, c.offset, c.offset + secs, getComputedStyle(document.documentElement).getPropertyValue('--paper').trim() || '#d8d3c7');
     host.querySelector('.ed-name').onchange = e => { c.name = e.target.value || 'Clip'; L.commit(); };
     const gain = host.querySelector('.ed-gain');
     gain.oninput = () => { c.gain = +gain.value; gain.nextElementSibling.textContent = L.db(c.gain) + ' dB'; };
@@ -365,5 +365,5 @@ L.ed = (() => {
     ph.style.transform = `translateX(${x * L.view.eppb}px)`;
   }
 
-  return { render, tick, key, del };
+  return { render, tick, key, del, geom, curId: () => curId };
 })();

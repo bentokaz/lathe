@@ -246,7 +246,35 @@ L.engine = (() => {
     g.live.add(v);
     return v;
   }
-  const voice = (g, dest, I, pitch, vel, t) => (I.sf ? sampVoice : I.pluck ? pluckVoice : synthVoice)(g, dest, I, pitch, vel, t);
+  // Sampler: any sound (a file or a recording), played higher or lower than its own pitch (root) on each key.
+  // Held: it stops when the key is let go (and can loop while held). Whole sound: it always plays to its end.
+  const peaks = new WeakMap();
+  const peakOf = b => {
+    if (peaks.has(b)) return peaks.get(b);
+    let m = 0; for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i += 4) { const v = Math.abs(d[i]); if (v > m) m = v; } }
+    peaks.set(b, m || 1); return m || 1;
+  };
+  function smpVoice(g, dest, I, pitch, vel, t) {
+    const buf = L.buffers.get(I.smp);
+    if (!buf) return { release() {}, kill() {} };
+    const c = g.ctx, s = c.createBufferSource(), amp = c.createGain(), a = I.a ?? 0.005, r = I.r ?? 0.3, start = Math.min(I.start || 0, buf.duration - 0.01);
+    s.buffer = buf; s.playbackRate.value = 2 ** ((pitch - (I.root ?? 60)) / 12);
+    if (I.loop && I.mode !== 'shot') { s.loop = true; s.loopStart = start; s.loopEnd = buf.duration; }
+    const lvl = vel * 0.5 / peakOf(buf) * (I.gain ?? 1);
+    amp.gain.setValueAtTime(0, t); amp.gain.linearRampToValueAtTime(lvl, t + a);
+    s.connect(amp).connect(dest); s.start(t, start); bendOn(dest, s);
+    const v = {
+      release(tr) {
+        if (I.mode === 'shot') return;
+        tr = Math.max(tr, t + a + 0.005); amp.gain.setTargetAtTime(0, tr, r / 4); s.stop(tr + r * 1.6 + 0.05);
+      },
+      kill() { try { s.stop(); } catch { /* not started */ } },
+    };
+    s.onended = () => { g.live.delete(v); bendOff(dest, s); free(amp); };
+    g.live.add(v);
+    return v;
+  }
+  const voice = (g, dest, I, pitch, vel, t) => (I.smp ? smpVoice : I.sf ? sampVoice : I.pluck ? pluckVoice : synthVoice)(g, dest, I, pitch, vel, t);
 
   // A looped clip plays its first `loop` beats over and over until its length runs out.
   const content = c => c.loop || c.len;
@@ -380,8 +408,8 @@ L.engine = (() => {
 
   function startAudio(g, proj, n, c, from, b2t, limit) {
     const buf = L.buffers.get(c.buf); if (!buf) return;
-    const spb = 60 / proj.bpm, off = c.offset + (from - c.start) * spb;
-    const dur = (Math.min(c.start + c.len, limit) - from) * spb;
+    const off = c.offset + L.b2s(from, proj) - L.b2s(c.start, proj);
+    const dur = L.b2s(Math.min(c.start + c.len, limit), proj) - L.b2s(from, proj);
     if (dur <= 0 || off >= buf.duration) return;
     const s = g.ctx.createBufferSource(), gn = g.ctx.createGain();
     s.buffer = buf; gn.gain.value = c.gain ?? 1;
@@ -394,7 +422,7 @@ L.engine = (() => {
 
   // Schedules everything that starts in beats [a, b).
   function scheduleRange(g, proj, a, b, b2t, limit) {
-    const spb = 60 / proj.bpm, ducking = proj.tracks.some(x => x.fx.duck && x.fx.duck.on);
+    const ducking = proj.tracks.some(x => x.fx.duck && x.fx.duck.on);
     for (const t of proj.tracks) {
       const n = g.tracks.get(t.id); if (!n) continue;
       for (const c of t.clips) {
@@ -410,7 +438,7 @@ L.engine = (() => {
             if (nt.s >= cl || rel >= c.len || s < a || s >= b) continue;
             const time = b2t(s) + (st && st.get(nt) || 0);
             if (t.type === 'drums') drumHit(g, n.in, t.inst, lane(nt.p), nt.v, time);
-            else voice(g, n.in, t.inst, nt.p, nt.v, time).release(b2t(s) + Math.min(nt.l, cl - nt.s, c.len - rel) * spb);
+            else voice(g, n.in, t.inst, nt.p, nt.v, time).release(b2t(s + Math.min(nt.l, cl - nt.s, c.len - rel)));
             if (ducking && !t.mute) duckFrom(g, proj, t, nt, time);
           }
         }
@@ -497,7 +525,7 @@ L.engine = (() => {
     const now = ctx.currentTime;
     while (anchors.length > 1 && anchors[1].time <= now) anchors.shift();
     const A = anchors[0];
-    return A.beat + Math.max(0, now - A.time) * L.project.bpm / 60;
+    return L.s2b(L.b2s(A.beat) + Math.max(0, now - A.time));
   };
 
   function click(time, strong) {
@@ -509,23 +537,23 @@ L.engine = (() => {
 
   function tick() {
     // notes are lined up a quarter of a second ahead, so a moment when the page is busy does not make them late
-    const p = L.project, spb = 60 / p.bpm, horizon = ctx.currentTime + 0.25, lp = p.loop;
+    const p = L.project, horizon = ctx.currentTime + 0.25, lp = p.loop;
     const looping = lp.on && lp.end - lp.start >= 0.25;
     let A = anchors[anchors.length - 1];
-    const b2t = b => A.time + (b - A.beat) * spb;
+    const b2t = b => A.time + L.b2s(b, p) - L.b2s(A.beat, p);
     const run = (a, b) => {
       const limit = looping && a < lp.end ? lp.end : Infinity;
       scheduleRange(G, p, a, b, b2t, limit);
       if (E.metronome) for (let k = Math.ceil(a - 1e-9); k < b; k++) click(b2t(k), k % 4 === 0);
     };
-    let end = A.beat + (horizon - A.time) / spb;
+    let end = L.s2b(L.b2s(A.beat, p) + horizon - A.time, p);
     while (looping && sched < lp.end && end >= lp.end) {
       run(sched, lp.end);
       A = { time: b2t(lp.end), beat: lp.start };
       anchors.push(A); sched = lp.start;
       startSpanning(G, p, lp.start, b2t, lp.end);
       scheduleAuto(G, p, lp.start, b2t, lp.end);
-      end = A.beat + (horizon - A.time) / spb;
+      end = L.s2b(L.b2s(A.beat, p) + horizon - A.time, p);
     }
     if (end > sched) { run(sched, end); sched = end; }
   }
@@ -534,10 +562,10 @@ L.engine = (() => {
     ensure();
     if (E.playing) return;
     E.stopPreview();
-    const A = { time: ctx.currentTime + 0.08, beat: L.pos }, p = L.project, spb = 60 / p.bpm;
+    const A = { time: ctx.currentTime + 0.08, beat: L.pos }, p = L.project, b2t = b => A.time + L.b2s(b, p) - L.b2s(A.beat, p);
     anchors = [A]; sched = L.pos; E.playing = true;
-    startSpanning(G, p, L.pos, b => A.time + (b - A.beat) * spb, p.loop.on && L.pos < p.loop.end ? p.loop.end : Infinity);
-    scheduleAuto(G, p, L.pos, b => A.time + (b - A.beat) * spb, p.loop.on && L.pos < p.loop.end ? p.loop.end : Infinity);
+    startSpanning(G, p, L.pos, b2t, p.loop.on && L.pos < p.loop.end ? p.loop.end : Infinity);
+    scheduleAuto(G, p, L.pos, b2t, p.loop.on && L.pos < p.loop.end ? p.loop.end : Infinity);
     timer = setInterval(tick, 25); tick();
     L.emit('transport');
   };
@@ -596,13 +624,15 @@ L.engine = (() => {
   E.blip = (trackId, pitch) => { E.noteOn(pitch, 0.8, trackId); setTimeout(() => E.noteOff(pitch), 180); };
 
   // ---------- recording ----------
-  E.record = async () => {
+  // hum: record the microphone on a synth track and turn the humming into notes (hum.js)
+  E.record = async hum => {
     if (E.recording) return E.stop();
     const t = L.trackById(L.sel.track);
     if (!t) return L.toast('Select a track to record onto');
+    if (hum && t.type !== 'synth') return L.toast('Pick a synth track to hum a tune onto');
     ensure();
     if (E.playing) E.stop();
-    const r = { track: t.id, start: L.pos, midi: t.type !== 'audio', notes: [], open: new Map() };
+    const r = { track: t.id, start: L.pos, midi: t.type !== 'audio' && !hum, hum: !!hum, notes: [], open: new Map() };
     if (!r.midi) {
       try {
         r.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
@@ -610,6 +640,7 @@ L.engine = (() => {
         r.mr.ondataavailable = e => r.chunks.push(e.data);
         r.mr.start();
       } catch (err) { return L.toast('Microphone unavailable: ' + err.message, 6000); }
+      if (hum) L.toast('Hum or sing the tune (“doo” or “da” works best), then press Stop', 0);
     } else L.toast('Recording notes: play the keyboard (A W S E D F …) or a MIDI device');
     rec = r; E.recording = true; E.recStart = r.start;
     E.play();
@@ -630,7 +661,17 @@ L.engine = (() => {
       try {
         const buf = await ctx.decodeAudioData(await new Blob(r.chunks).arrayBuffer());
         const lat = Math.min(0.3, (ctx.outputLatency || 0) + (ctx.baseLatency || 0));
-        const clip = { id: L.uid(), name: 'Recording', start: r.start, len: Math.max(0.25, (buf.duration - lat) / L.spb()), buf: L.addBuffer(buf), offset: lat, gain: 1 };
+        if (r.hum) {
+          L.toast('Listening for the notes…', 0);
+          await new Promise(res => setTimeout(res, 30));
+          const { notes, dropped } = L.hum.toNotes(buf, r.start, lat);
+          if (!notes.length) return L.toast('No notes were heard. Hum a little louder, closer to the microphone', 6000);
+          const start = Math.floor(Math.min(...notes.map(n => n.s)) / 4) * 4, last = Math.max(...notes.map(n => n.s + n.l));
+          const clip = { id: L.uid(), name: 'Hummed', start, len: Math.max(4, Math.ceil((last - start) / 4) * 4), notes: notes.map(n => ({ ...n, s: n.s - start })) };
+          t.clips.push(clip); L.sel.clip = clip.id; L.commit();
+          return L.toast(`Turned your humming into ${notes.length} note${notes.length > 1 ? 's' : ''}${dropped > 0 ? `, leaving out ${dropped} short or unsteady sound${dropped > 1 ? 's' : ''}` : ''}. Double-click the clip to fix any note`, 7000);
+        }
+        const clip = { id: L.uid(), name: 'Recording', start: r.start, len: Math.max(0.25, L.beatsFor(r.start, buf.duration - lat)), buf: L.addBuffer(buf), offset: lat, gain: 1 };
         t.clips.push(clip); L.sel.clip = clip.id; L.commit();
       } catch (err) { L.toast('Could not read the recording: ' + err.message, 6000); }
     };
@@ -651,14 +692,14 @@ L.engine = (() => {
   // Offline render, much faster than real time. from/dur in seconds of song time (from may be negative when a
   // video starts before the song); film = { buffer, gain } is the video's own sound, starting at `from`.
   E.renderBuffer = async (o = {}) => {
-    const p = L.project, spb = 60 / p.bpm, end = L.projectEnd();
+    const p = L.project, end = L.projectEnd();
     if (!end && !o.allowEmpty) throw new Error('The project is empty');
     await L.lib.ready(p);
-    const sr = o.sampleRate || 44100, LEAD = 0.05, from = o.from || 0, dur = o.dur ?? Math.max(0.5, end * spb + 2.5 - from);
+    const sr = o.sampleRate || 44100, LEAD = 0.05, from = o.from || 0, dur = o.dur ?? Math.max(0.5, L.b2s(end, p) + 2.5 - from);
     const total = dur + LEAD, oc = new OfflineAudioContext(2, Math.ceil(total * sr), sr);
     const g = makeGraph(oc, p);
     // a short lead-in lets the output limiter settle (otherwise the first note comes out quiet); it is trimmed off below
-    const b2t = b => LEAD + b * spb - from, t2b = t => (t - LEAD + from) / spb, fromBeat = Math.max(0, from / spb), last = end + 1e-6;
+    const b2t = b => LEAD + L.b2s(b, p) - from, t2b = t => L.s2b(t - LEAD + from, p), fromBeat = from > 0 ? L.s2b(from, p) : 0, last = end + 1e-6;
     if (fromBeat > 0) startSpanning(g, p, fromBeat, b2t, Infinity);
     scheduleAuto(g, p, fromBeat, b2t, Infinity);
     if (o.film && o.film.buffer) {
@@ -704,11 +745,11 @@ L.engine = (() => {
     await L.lib.ready(proj);
     if (pv !== me) return;
     if (onStart) onStart();
-    const g = me.g = makeGraph(ctx, proj), spb = 60 / proj.bpm, t0 = ctx.currentTime + 0.12;
+    const g = me.g = makeGraph(ctx, proj), t0 = ctx.currentTime + 0.12;
     const end = Math.max(...proj.tracks.flatMap(t => t.clips.map(c => c.start + c.len)));
-    scheduleRange(g, proj, 0, end + 1e-6, b => t0 + b * spb, Infinity);
-    scheduleAuto(g, proj, 0, b => t0 + b * spb, Infinity);
-    me.timer = setTimeout(() => { if (pv === me) E.stopPreview(); }, (end * spb + 1.2) * 1000);
+    scheduleRange(g, proj, 0, end + 1e-6, b => t0 + L.b2s(b, proj), Infinity);
+    scheduleAuto(g, proj, 0, b => t0 + L.b2s(b, proj), Infinity);
+    me.timer = setTimeout(() => { if (pv === me) E.stopPreview(); }, (L.b2s(end, proj) + 1.2) * 1000);
   };
   E.stopPreview = () => {
     const me = pv; if (!me) return;

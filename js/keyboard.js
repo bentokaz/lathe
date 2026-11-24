@@ -16,6 +16,7 @@ L.kb = (() => {
     const mark = p => !gs ? '' : p % 12 === gs.key ? ' rt' : gs.pcs.has(p % 12) ? ' in' : ' out';
     const bar = `<div class="ed-bar kb-bar">
         <button class="kb-rec${E.recording ? ' on' : ''}" data-a="rec" title="Record what you play onto this track (R)">${L.icon('rec')}<span>${E.recording ? 'Stop' : 'Record'}</span></button>
+        ${t && t.type === 'synth' && !E.recording ? `<button class="kb-rec kb-hum" data-a="hum" title="Hum or sing a tune into the microphone while the song plays; it becomes notes on this track, on the beat">${L.icon('mic')}<span>Hum</span></button>` : ''}
         <span class="lbl">Track</span><b class="kb-track">${t ? esc(t.name) : 'none'}</b>
         ${t && t.type === 'synth' ? `<span class="lbl">Octave</span><span class="stepper"><button data-a="oct-" title="Octave down (Z)">−</button><b>C${oct}</b><button data-a="oct+" title="Octave up (X)">+</button></span>` : ''}
         <span class="lbl">Velocity</span><input class="kb-vel" type="range" min="0.1" max="1" step="0.01" value="${L.view.vel}">
@@ -77,6 +78,7 @@ L.kb = (() => {
   host.addEventListener('click', e => {
     const a = e.target.closest('[data-a]'); if (!a) return;
     if (a.dataset.a === 'rec') E.record();
+    else if (a.dataset.a === 'hum') E.record(true);
     else { L.view.oct = clamp(L.view.oct + (a.dataset.a === 'oct+' ? 1 : -1), 1, 6); render(); }
   });
   host.addEventListener('input', e => { if (e.target.classList.contains('kb-vel')) L.view.vel = +e.target.value; });

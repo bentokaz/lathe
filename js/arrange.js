@@ -34,6 +34,8 @@ L.arr = (() => {
     let h = '';
     for (let b = 0; b < tot / 4; b += step) h += `<span style="left:${b * 4 * ppb}px">${b + 1}</span>`;
     h += `<div id="loop" class="${p.loop.on ? 'on' : ''}" style="left:${p.loop.start * ppb}px;width:${(p.loop.end - p.loop.start) * ppb}px"></div>`;
+    // tempo changes: a flag where each one starts
+    for (const [b, v] of (p.tempo || []).slice().sort((x, y) => x[0] - y[0])) if (b > 0) h += `<b class="tmk" data-tb="${b}" style="left:${b * ppb}px" title="Tempo changes to ${v} BPM here (bar ${+(b / 4 + 1).toFixed(2)}). Click to change it, right-click to remove it">${v}</b>`;
     ruler.innerHTML = h;
 
     const picked = new Set(L.selClips().map(r => r.clip.id));
@@ -134,13 +136,13 @@ L.arr = (() => {
   // A looped clip shows its content once per repeat.
   function drawClip(el) {
     const r = L.clipById(el.dataset.clip), cv = el.querySelector('canvas'); if (!r) return;
-    const c = r.clip, cl = c.loop || c.len, spb = L.spb();
+    const c = r.clip, cl = c.loop || c.len;
     cv.width = clamp(Math.round(c.len * L.view.ppb), 4, 2400); cv.height = 40;
     const k = cv.width / c.len, x = cv.getContext('2d', { willReadFrequently: true }); // drawn by the processor: a graphics-card canvas per clip costs the page layers of its own
     if (r.track.type === 'audio') {
       const one = document.createElement('canvas');
       one.width = Math.max(1, Math.round(cl * k)); one.height = 40;
-      L.drawWave(one, L.buffers.get(c.buf), c.offset, c.offset + cl * spb, '#1c1b19');
+      L.drawWave(one, L.buffers.get(c.buf), c.offset, c.offset + L.b2s(c.start + cl) - L.b2s(c.start), '#1c1b19');
       for (let s = 0; s < c.len; s += cl) x.drawImage(one, Math.round(s * k), 0);
       return;
     }
@@ -220,7 +222,7 @@ L.arr = (() => {
       const c = r.clip, cut = at - c.start;
       if (cut <= 0.01 || cut >= c.len - 0.01) return L.toast('Put the playhead inside the selected clip to split it');
       const right = cloneClip(c); right.start = at; right.len = c.len - cut; c.len = cut;
-      if (r.track.type === 'audio') right.offset += cut * L.spb();
+      if (r.track.type === 'audio') right.offset += L.b2s(at) - L.b2s(c.start);
       else { right.notes = right.notes.filter(n => n.s >= cut).map(n => ({ ...n, s: n.s - cut })); c.notes = c.notes.filter(n => n.s < cut); }
       r.track.clips.push(right); L.commit();
     },
@@ -279,10 +281,10 @@ L.arr = (() => {
     L.select(t.id, c.id);
     if (copied) render();
     const el = rows.querySelector(`[data-clip="${c.id}"]`);
-    const audio = t.type === 'audio', spb = L.spb(), s0 = c.start, len0 = c.len, off0 = c.offset, notes0 = c.notes;
+    const audio = t.type === 'audio', s0 = c.start, len0 = c.len, off0 = c.offset, notes0 = c.notes;
     const ti0 = p.tracks.indexOf(t), minLen = L.view.snap || 0.25;
     // an audio clip cannot run past the end of its recording unless it is repeating
-    const maxLen = audio && !c.loop && L.buffers.get(c.buf) ? (L.buffers.get(c.buf).duration - c.offset) / spb : Infinity;
+    const maxLen = audio && !c.loop && L.buffers.get(c.buf) ? L.beatsFor(s0, L.buffers.get(c.buf).duration - c.offset) : Infinity;
     if (mode === 'loop' && !c.loop) c.loop = len0;
     let home = t, moved = copied;
     L.drag(e, (dx, dy, ev) => {
@@ -302,9 +304,9 @@ L.arr = (() => {
         el.classList.toggle('looped', !!c.loop && c.len > c.loop + 1e-9);
         setRep(el, c); drawClip(el);
       } else {
-        const lo = audio ? Math.max(0, s0 - off0 / spb) : 0;
+        const lo = audio ? Math.max(0, L.s2b(L.b2s(s0) - off0)) : 0;
         c.start = clamp(snap(s0 + db, ev), lo, s0 + len0 - minLen); c.len = len0 - (c.start - s0);
-        if (audio) c.offset = off0 + (c.start - s0) * spb;
+        if (audio) c.offset = off0 + L.b2s(c.start) - L.b2s(s0);
         if (!audio) { const d = c.start - s0; c.notes = notes0.map(n => ({ ...n, s: n.s - d })).filter(n => n.s >= 0); }
         el.style.left = c.start * ppb + 'px'; el.style.width = c.len * ppb - 1 + 'px';
         setRep(el, c); drawClip(el);
@@ -354,8 +356,42 @@ L.arr = (() => {
     else if (e.target.classList.contains('t-apar')) { L.trackById(e.target.closest('.trow').dataset.track).autoK = e.target.value; L.commit(); }
   });
 
+  // ---------- tempo changes ----------
+  // Right-click the ruler (or double-click it) to change the tempo from that point on; the flag it leaves can be
+  // clicked to change it or right-clicked to take it out. The tempo box at the top is the tempo the song starts at.
+  async function setTempo(at, old) {
+    const p = L.project, cur = old !== undefined ? (p.tempo.find(x => x[0] === old) || [0, p.bpm])[1] : L.bpmAt(at);
+    const s = await L.askText(`Tempo from bar ${+(at / 4 + 1).toFixed(2)} on (BPM; leave empty to take the change out)`, String(cur), 'Set tempo');
+    if (s === null) return;
+    p.tempo = (p.tempo || []).filter(x => x[0] !== (old ?? at) && x[0] !== at);
+    const v = Math.round(+s);
+    if (s.trim() && !(v >= 20 && v <= 400)) return L.toast('A tempo between 20 and 400 BPM, please');
+    if (s.trim()) p.tempo.push([at, v]);
+    p.tempo.sort((x, y) => x[0] - y[0]);
+    if (!p.tempo.length) delete p.tempo;
+    L.engine.reanchor(); L.commit();
+    if (s.trim()) L.toast(`From bar ${+(at / 4 + 1).toFixed(2)} the song plays at ${v} BPM`);
+  }
+  ruler.title = 'Click to move the playhead. Drag along the top edge to set the loop. Right-click or double-click to change the tempo from that point on';
+  const removeTempo = at => { const p = L.project; p.tempo = (p.tempo || []).filter(x => x[0] !== at); if (!p.tempo.length) delete p.tempo; L.engine.reanchor(); L.commit(); };
+  ruler.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    const mk = e.target.closest('.tmk');
+    if (mk) return removeTempo(+mk.dataset.tb);
+    const b = Math.max(0.25, snap((e.clientX - ruler.getBoundingClientRect().left) / L.view.ppb, e));
+    setTempo(b);
+  });
+  ruler.addEventListener('dblclick', e => {
+    if (e.target.closest('.tmk')) return;
+    const b = snap((e.clientX - ruler.getBoundingClientRect().left) / L.view.ppb, e);
+    if (b > 0) setTempo(b);
+  });
+
   // ---------- ruler: top strip sets the loop, the rest seeks ----------
   ruler.addEventListener('pointerdown', e => {
+    const tm = e.target.closest('.tmk');
+    if (tm) { if (e.button === 0) setTempo(+tm.dataset.tb, +tm.dataset.tb); return; }
+    if (e.button !== 0) return;
     const rect = ruler.getBoundingClientRect(), ppb = L.view.ppb, beat = ev => Math.max(0, (ev.clientX - rect.left) / ppb);
     if (e.clientY - rect.top < 13) {
       const lp = L.project.loop, a = snap(beat(e), e), loopEl = $('#loop');
@@ -419,7 +455,7 @@ L.arr = (() => {
         L.toast('Reading ' + f.name + '…', 0);
         const buf = await L.files.decodeAudioFile(f);
         const t = track && track.type === 'audio' ? track : (track = addTrack('audio'));
-        const c = { id: L.uid(), name: f.name.replace(/\.[^.]+$/, ''), start: beat, len: buf.duration / L.spb(), buf: L.addBuffer(buf), offset: 0, gain: 1 };
+        const c = { id: L.uid(), name: f.name.replace(/\.[^.]+$/, ''), start: beat, len: L.beatsFor(beat, buf.duration), buf: L.addBuffer(buf), offset: 0, gain: 1 };
         t.clips.push(c); L.sel.track = t.id; L.sel.clip = c.id; beat += c.len;
         L.toast('');
       } catch (err) { L.toast('Could not read ' + f.name, 5000); }

@@ -122,6 +122,11 @@ const ICONS = {
   info: '<circle cx="8" cy="8" r="6.5"/><path d="M8 7v4.5M8 4.5v.5"/>',
   pen: '<path d="M2.5 13.5l.6-3L10.5 3l2.5 2.5-7.4 7.4zM9 4.5l2.5 2.5"/>',
   cloud: '<path d="M4.5 12.5h7.5a3 3 0 0 0 .3-6A4.3 4.3 0 0 0 4 6.2a3.2 3.2 0 0 0 .5 6.3z"/>',
+  mic: '<rect x="5.5" y="1.5" width="5" height="8" rx="2.5"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2.5M5.5 15h5"/>',
+  keys: '<rect x="1.5" y="2.5" width="13" height="11"/><path d="M5.5 2.5v11M10.5 2.5v11M4 2.5v6h3v-6M9 2.5v6h3v-6"/>',
+  styles: '<path d="M8 1.5l1.6 4.2 4.4.3-3.4 2.8 1.1 4.3L8 10.7l-3.7 2.4 1.1-4.3L2 6l4.4-.3z"/>',
+  sounds: '<path d="M2 6h2.5L8 3v10L4.5 10H2zM10.5 5.5a3.5 3.5 0 0 1 0 5M12.5 3.5a6.3 6.3 0 0 1 0 9"/>',
+  mixer: '<path d="M3.5 2v12M8 2v12M12.5 2v12"/><path d="M2 10h3M6.5 5h3M11 8.5h3" stroke-width="2.4"/>',
 };
 L.icon = n => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true">${ICONS[n]}</svg>`;
 

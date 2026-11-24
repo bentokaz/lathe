@@ -8,6 +8,7 @@ L.collab = (() => {
   const { $, esc } = L, C = L.cloud;
   const tab = L.uid() + L.uid(); // this window: the same person can have the song open twice
   let ch = null, live = null, up = false, clock = 0, stamps = new Map(), peers = new Map(), waiting = [], held = false, asked = 0;
+  const curs = new Map(); // other people's pointers, by tab
 
   const me = () => C.user();
   const nameOf = u => (u && u.email || 'someone').split('@')[0];
@@ -52,6 +53,7 @@ L.collab = (() => {
       .on('broadcast', { event: 'hello' }, ({ payload }) => allowed(payload.uid).then(y => y && hello(payload)))
       .on('broadcast', { event: 'state' }, ({ payload }) => allowed(payload.uid).then(y => y && later(() => merge(payload))))
       .on('broadcast', { event: 'out' }, ({ payload }) => allowed(payload.uid).then(y => y && out(payload)))
+      .on('broadcast', { event: 'cur' }, ({ payload }) => allowed(payload.uid).then(y => y && cursorFrom(payload)))
       .on('presence', { event: 'sync' }, () => {
         if (chan !== ch) return;
         peers = new Map();
@@ -73,6 +75,8 @@ L.collab = (() => {
   function leave() {
     if (ch) { const c = ch; ch = null; c.unsubscribe(); C.client().then(s => s.removeChannel(c)).catch(() => {}); }
     live = null; up = false; peers = new Map(); inSong = new Set(); inSongAt = 0; stamps = new Map(); clock = 0; waiting = [];
+    for (const k of curs.values()) k.el.remove();
+    curs.clear();
     render();
   }
   // Only people in the song (by the account's list) are listened to: someone taken out of it may still be
@@ -212,6 +216,76 @@ L.collab = (() => {
     }).join('\n');
   }
 
+  // ---------- cursors ----------
+  // Where each person's pointer is, in song terms (a beat, and a track, or a note in a clip open in the editor), so
+  // it lands on the same spot whatever their screen size, scroll and zoom.
+  // (curs, at the top: tab -> { el, m, at })
+  function spot(e) {
+    const t = e.target;
+    if (!t || !t.closest) return null;
+    const lane = t.closest('#arr .lane');
+    if (lane) {
+      const r = lane.getBoundingClientRect();
+      return { a: 'arr', t: lane.closest('.trow').dataset.track, b: (e.clientX - r.left) / L.view.ppb, y: (e.clientY - r.top) / r.height };
+    }
+    const grid = t.closest('#editor .ed-grid'), rc = L.clipById(L.sel.clip);
+    if (grid && rc) {
+      const r = grid.getBoundingClientRect(), g = L.ed.geom(rc.track);
+      return { a: 'ed', c: rc.clip.id, b: (e.clientX - r.left) / L.view.eppb, row: (e.clientY - r.top) / g.rh };
+    }
+    return null;
+  }
+  let sentAt = 0, sendT = 0, lastSpot = null;
+  addEventListener('pointermove', e => {
+    if (!ch || !up) return;
+    const s = spot(e);
+    if (!s && !lastSpot) return;
+    lastSpot = s;
+    const go = () => { sentAt = Date.now(); send('cur', { by: tab, uid: me().id, name: nameOf(me()), s: lastSpot }); };
+    clearTimeout(sendT);
+    // about 12 times a second at most, and always the last place it stopped
+    if (Date.now() - sentAt > 80) go(); else sendT = setTimeout(go, 80);
+  }, { passive: true });
+  function cursorFrom(m) {
+    let k = curs.get(m.by);
+    if (!k) {
+      const el = document.createElement('div');
+      el.className = 'cursor';
+      el.style.setProperty('--pc', colorOf(m.uid));
+      el.innerHTML = `<svg viewBox="0 0 12 16" aria-hidden="true"><path d="M1 1l10 9-4.2.4L9 15l-2 .8-2.2-4.6L1 14z"/></svg><span>${esc(m.name.slice(0, 14))}</span>`;
+      k = { el }; curs.set(m.by, k);
+    }
+    k.m = m; k.at = Date.now();
+    place(k);
+  }
+  function place(k) {
+    const s = k.m.s, el = k.el;
+    el.classList.toggle('idle', Date.now() - k.at > 6000);
+    if (!s) return el.remove();
+    if (s.a === 'arr') {
+      const row = document.querySelector(`#arr .trow[data-track="${CSS.escape(s.t)}"]`), inner = document.querySelector('#arr-inner');
+      if (!row) return el.remove();
+      const lane = row.querySelector('.lane'), ri = inner.getBoundingClientRect(), rl = lane.getBoundingClientRect();
+      el.style.transform = `translate(${rl.left - ri.left + s.b * L.view.ppb}px, ${rl.top - ri.top + s.y * rl.height}px)`;
+      if (el.parentNode !== inner) inner.append(el);
+    } else {
+      const grid = document.querySelector('#editor .ed-grid'), rc = L.clipById(L.sel.clip);
+      if (!grid || !rc || rc.clip.id !== s.c) return el.remove();
+      el.style.transform = `translate(${s.b * L.view.eppb}px, ${s.row * L.ed.geom(rc.track).rh}px)`;
+      if (el.parentNode !== grid) grid.append(el);
+    }
+  }
+  // the timeline and editor redraw often: put everyone's pointer back, and drop those who have gone
+  const replace = () => {
+    for (const [by, k] of curs) {
+      if (!peers.has(by) || Date.now() - k.at > 60000) { k.el.remove(); curs.delete(by); } else place(k);
+    }
+  };
+  L.on('change', () => requestAnimationFrame(replace));
+  L.on('sel', () => requestAnimationFrame(replace));
+  document.querySelector('#arr').addEventListener('scroll', () => requestAnimationFrame(replace), { passive: true });
+  setInterval(replace, 2000);
+
   // ---------- the Share dialog ----------
   const dlg = document.createElement('dialog');
   dlg.id = 'together';
@@ -338,6 +412,21 @@ L.collab = (() => {
   })();
 
   L.on('load', check);
+  // A song shared from your account that has lost its live mark (an older copy saved over it) gets a new one, so
+  // working together starts again for everyone who opens it from the account.
+  const healed = new Set();
+  async function heal() {
+    const p = L.project, u = me();
+    if (!u || !p || p.live || healed.has(p.id)) return;
+    healed.add(p.id);
+    try {
+      const c = await C.client();
+      const { data } = await c.from('songs').select('owner,share_code').eq('id', p.id).maybeSingle();
+      if (data && data.share_code && data.owner === u.id && L.project === p && !p.live) { p.live = code() + code(); L.commit(); await C.saveNow(); check(); }
+    } catch { /* offline: next time */ }
+  }
+  L.on('load', () => setTimeout(heal, 1500));
+  L.on('auth', () => setTimeout(heal, 1500));
   L.on('auth', () => { check(); if (dlg.open) open(); });
   return { open, check, peers: () => peers, live: () => live, connected: () => up };
 })();

@@ -162,17 +162,23 @@
     hook(); m.onstatechange = hook;
   }).catch(() => {});
 
+  // a small picture beside each tab's name
+  for (const b of $$('#tabs [data-tab]')) b.insertAdjacentHTML('afterbegin', L.icon({ editor: 'pen', keys: 'keys', guide: 'styles', sounds: 'sounds', mixer: 'mixer' }[b.dataset.tab] || 'info'));
+
   // ---------- frame loop ----------
-  const posEl = $('#pos'), timEl = $('#tim');
+  const posEl = $('#pos'), timEl = $('#tim'), tempoEl = $('#tempo span');
   // 30 times a second is smooth enough for the playhead and meters, and halves what the page redraws, which
   // leaves slower computers time to keep the music going
   let drawn = 0;
   function frame(now) {
     if (now - drawn < 30) return requestAnimationFrame(frame);
     drawn = now;
-    const pos = E.currentBeat(), s = pos * L.spb();
+    const pos = E.currentBeat(), s = L.b2s(pos);
     posEl.textContent = `${pad(Math.floor(pos / 4) + 1, 3)}.${Math.floor(pos % 4) + 1}.${Math.floor(pos % 1 * 4) + 1}`;
     timEl.textContent = `${pad(Math.floor(s / 60), 2)}:${pad((s % 60).toFixed(1), 4)}`;
+    // with tempo changes in the song, the tempo where the playhead is
+    const now2 = L.project.tempo ? L.bpmAt(pos) : L.project.bpm, tl = now2 !== L.project.bpm ? `BPM, now ${now2}` : 'BPM 4/4';
+    if (tempoEl.textContent !== tl) tempoEl.textContent = tl;
     L.arr.tick(pos); L.ed.tick(pos); L.video.tick(pos);
     const lv = E.levels();
     for (const el of $$('[data-meter]')) {

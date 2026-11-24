@@ -314,6 +314,7 @@ button.ib { width: 28px; height: 26px; padding: 0; display: inline-grid; place-i
 #keys { display: flex; flex-direction: column; }
 .kb-rec { display: flex; align-items: center; gap: 6px; height: 24px; color: var(--ink); }
 .kb-rec .ic { color: var(--sig); stroke: none; }
+.kb-hum .ic { color: var(--ink); stroke: currentColor; }
 .kb-rec.on { background: var(--sig); border-color: var(--sig); color: var(--on-sig); }
 .kb-rec.on .ic { color: var(--ink); }
 .kb-track { font-size: 14px; }
@@ -701,3 +702,68 @@ dl.cr dt { font: 600 12px var(--f); }
 .tg-ppl .ib { border-color: transparent; width: 28px; height: 26px; display: grid; place-items: center; padding: 0; }
 .tg-ppl .tg-none { color: var(--dim); }
 .tg-small { font-size: 12px !important; color: var(--ink-4) !important; margin-top: 10px !important; }
+
+/* other people's pointers while working together */
+.cursor { position: absolute; left: 0; top: 0; z-index: 6; pointer-events: none; transition: transform .09s linear, opacity .4s; will-change: transform; }
+.cursor svg { width: 14px; height: 18px; display: block; fill: var(--pc); stroke: #fff; stroke-width: 1.2; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .35)); }
+.cursor span { position: absolute; left: 12px; top: 14px; padding: 1px 5px; border-radius: 3px; background: var(--pc); color: #fff; font: 600 10px/14px var(--m, system-ui); white-space: nowrap; }
+.cursor.idle { opacity: .35; }
+#tabs button { display: flex; align-items: center; justify-content: center; gap: 7px; }
+#tabs button .ic { width: 14px; height: 14px; flex: none; transform: rotate(180deg); } /* upright: the tab itself is turned on its side */
+/* a tempo change, as a flag on the ruler */
+#ruler .tmk { position: absolute; bottom: 2px; z-index: 1; padding: 1px 5px 1px 4px; margin-left: -1px; border-left: 2px solid var(--sig); background: var(--ink-3); color: var(--paper); font: 600 9.5px/12px var(--m); cursor: pointer; white-space: nowrap; }
+#ruler .tmk::before { content: "♩="; font-weight: 400; opacity: .7; }
+#ruler .tmk:hover { background: var(--sig); color: var(--ink); }
+/* sampler */
+.i-own { display: flex; align-items: center; gap: 6px; width: 100%; margin: 2px 0 8px; padding: 6px 8px; font-size: 11.5px; text-align: left; }
+.i-own .ic { width: 13px; height: 13px; flex: none; }
+#smp { width: min(440px, calc(100vw - 32px)); }
+#smp > .strong { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; }
+#smp h3 { margin: 16px 0 6px; font-size: 12px; }
+.smp-list { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; }
+.smp-list button { width: 100%; text-align: left; display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.smp-list small { opacity: .65; }
+/* feedback attachments */
+.fb-files { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; align-items: center; }
+.fb-files > button { display: flex; align-items: center; gap: 6px; font-size: 11.5px; }
+.fb-files .ic { width: 13px; height: 13px; flex: none; }
+.fb-file { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 4px 3px 6px; border: 1px solid var(--rule); border-radius: 3px; font-size: 11px; }
+.fb-file img { width: 28px; height: 28px; object-fit: cover; border-radius: 2px; }
+.fb-file b { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.fb-file small { opacity: .65; }
+.fb-file .ib { width: 20px; height: 20px; }
+/* My songs as a page: the account and putting music out on the left, the songs on the right */
+#songs.page { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0; padding: 18px clamp(16px, 3vw, 40px) 0; display: none; flex-direction: column; }
+#songs.page[open] { display: flex; }
+#songs.page .sg-head h2 { font-size: 26px; margin: 0 0 12px; }
+.sg-page { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(250px, 320px) 1fr; gap: clamp(16px, 3vw, 40px); }
+.sg-side { overflow-y: auto; padding-bottom: 24px; }
+.sg-side h3 { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; margin: 0 0 8px; }
+.sg-side .sg-form { grid-template-columns: 1fr; }
+.sg-stats { font: 11px var(--m); color: var(--dim); margin: 8px 0 22px; }
+.sg-release { border-top: 2px solid var(--ink); padding-top: 12px; font-size: 13px; }
+.sg-release p { margin: 0 0 8px; }
+.sg-release ul { margin: 12px 0; padding-left: 18px; }
+.sg-release li { margin-bottom: 8px; line-height: 1.45; }
+.sg-release a { color: inherit; text-decoration-color: var(--sig); text-underline-offset: 3px; }
+.sg-release .sg-btns button { display: flex; align-items: center; gap: 6px; }
+.sg-fine { font-size: 11.5px; color: var(--ink-4); }
+.sg-main { display: flex; flex-direction: column; min-height: 0; }
+.sg-main .sg-tools { margin: 0 0 12px; flex-wrap: wrap; align-items: center; }
+.sg-q { flex: 1; min-width: 140px; font: 14px var(--f); padding: 6px 9px; border: 1px solid var(--ink); border-radius: 2px; background: var(--paper-2); color: var(--ink); }
+.sg-sort { font: 13px var(--f); padding: 5px 26px 5px 8px; min-width: 120px; }
+#songs.page .sg-list { max-height: none; flex: 1; overflow-y: auto; border-top: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); align-content: start; gap: 10px; padding: 2px 2px 24px; }
+#songs.page .sg-row { display: flex; flex-direction: column; align-items: stretch; gap: 0; border: 1px solid var(--rule); border-radius: 3px; background: var(--paper-2); min-height: 112px; }
+#songs.page .sg-row:hover { border-color: var(--ink); }
+#songs.page .sg-row.cur { box-shadow: inset 0 4px 0 var(--sig); }
+#songs.page .sg-name { flex: 1; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 12px 6px; }
+#songs.page .sg-name b { font-size: 16px; max-width: 100%; }
+#songs.page .sg-where { white-space: normal; padding: 0 12px 6px; line-height: 1.5; }
+.sg-acts { display: flex; justify-content: flex-end; gap: 2px; padding: 0 6px 6px; }
+.sg-acts .ib { border-color: transparent; width: 28px; height: 26px; display: grid; place-items: center; padding: 0; }
+@media (max-width: 760px) {
+  .sg-page { grid-template-columns: 1fr; overflow-y: auto; }
+  .sg-side, .sg-main, #songs.page .sg-list { overflow: visible; }
+  .sg-main { order: -1; display: block; min-height: auto; }
+  #songs.page .sg-list { flex: none; padding-bottom: 8px; }
+}

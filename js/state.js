@@ -104,7 +104,45 @@
     return null;
   };
   L.projectEnd = () => Math.max(0, ...L.project.tracks.flatMap(t => t.clips.map(c => c.start + c.len)));
-  L.spb = () => 60 / L.project.bpm;
+  // ---- tempo ----
+  // A song starts at p.bpm; p.tempo lists later changes as [beat, bpm], each holding until the next. Everything that
+  // turns beats into seconds (playback, export, video, recording) goes through these, so a change mid-song moves
+  // everything after it.
+  const tmap = p => {
+    if (!p.tempo || !p.tempo.length) return null;
+    const m = [[0, p.bpm]];
+    for (const [b, v] of p.tempo.slice().sort((x, y) => x[0] - y[0])) if (b > 0 && v > 0) { if (b === m[m.length - 1][0]) m[m.length - 1][1] = v; else m.push([b, v]); }
+    return m.length > 1 ? m : null;
+  };
+  // seconds from the start of the song to a beat
+  L.b2s = (beat, p = L.project) => {
+    const m = tmap(p);
+    if (!m) return beat * 60 / p.bpm;
+    let s = 0;
+    for (let i = 0; i < m.length; i++) {
+      const [b0, v] = m[i], b1 = i + 1 < m.length ? m[i + 1][0] : Infinity;
+      if (beat <= b1 || i === m.length - 1) return s + (beat - b0) * 60 / v;
+      s += (b1 - b0) * 60 / v;
+    }
+    return s;
+  };
+  // the beat a number of seconds into the song
+  L.s2b = (sec, p = L.project) => {
+    const m = tmap(p);
+    if (!m) return sec * p.bpm / 60;
+    let s = 0;
+    for (let i = 0; i < m.length; i++) {
+      const [b0, v] = m[i], b1 = i + 1 < m.length ? m[i + 1][0] : Infinity, d = (b1 - b0) * 60 / v;
+      if (sec <= s + d || i === m.length - 1) return b0 + (sec - s) * v / 60;
+      s += d;
+    }
+    return 0;
+  };
+  L.bpmAt = (beat, p = L.project) => { let v = p.bpm; for (const [b, x] of p.tempo || []) if (b <= beat && b > 0) v = x; return v; };
+  // seconds per beat (at a beat; the start of the song if none is given)
+  L.spb = beat => 60 / (beat === undefined ? L.project.bpm : L.bpmAt(beat));
+  // how many beats a sound of so many seconds lasts, starting at a beat
+  L.beatsFor = (at, secs, p = L.project) => L.s2b(L.b2s(at, p) + secs, p) - at;
 
   L.select = (track, clip = null) => {
     if (L.sel.track === track && L.sel.clip === clip && !L.sel.more.size) return;
@@ -268,7 +306,8 @@
 
   // ---- songs kept in this browser ----
   L.songs = {
-    list: () => L.idbAll('songs').then(a => a.sort((x, y) => y.at - x.at)).catch(() => []),
+    // (the same store also holds, per song, the copy last seen in the account: cloud.js merges against it)
+    list: () => L.idbAll('songs').then(a => a.filter(r => !r.base).sort((x, y) => y.at - x.at)).catch(() => []),
     get: id => L.idbGet('songs', id).then(r => r ? JSON.parse(r.json) : null),
     del: id => L.idbDel('songs', id),
   };
@@ -318,5 +357,6 @@
       });
     } catch { /* no IndexedDB: audio clips will be silent after reload */ }
   };
-  L.usedBuffers = p => new Set(p.tracks.flatMap(t => t.clips.map(c => c.buf).filter(Boolean)));
+  // recordings and imported audio in clips, and the sounds that samplers play
+  L.usedBuffers = p => new Set(p.tracks.flatMap(t => [...t.clips.map(c => c.buf), t.inst && t.inst.smp].filter(Boolean)));
 })();

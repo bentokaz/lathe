@@ -145,10 +145,10 @@ L.video = (() => {
   // Where a dragged position should stick: the nearest cut or marker within a few pixels, in beats, or null.
   function magnet(beat) {
     const m = meta(); if (!m) return null;
-    const spb = L.spb(), reach = 8 / L.view.ppb;
+    const reach = 8 / L.view.ppb;
     let best = null;
     for (const t of [...(m.cuts || []), ...m.markers.map(k => k.t)]) {
-      const b = (t + m.offset) / spb;
+      const b = L.s2b(t + m.offset);
       if (Math.abs(b - beat) <= reach && (best === null || Math.abs(b - beat) < Math.abs(best - beat))) best = b;
     }
     return best;
@@ -256,10 +256,10 @@ L.video = (() => {
     else if (b.dataset.v === 'full') full(true);
     else if (b.dataset.v === 'exit') full(false);
     else if (b.dataset.v === 'pp') E.toggle();
-    else if (b.dataset.v === 'restart') E.seek(Math.max(0, m.offset) / L.spb());
+    else if (b.dataset.v === 'restart') E.seek(L.s2b(Math.max(0, m.offset)));
     else if (b.dataset.v === 'find') $('#f-video').click();
     else if (b.dataset.v === 'mark') {
-      const t = L.pos * L.spb() - m.offset;
+      const t = L.b2s(L.pos) - m.offset;
       if (t < 0 || t > m.dur) return L.toast('Move the playhead onto the video first');
       m.markers.push({ t, name: 'Hit ' + (m.markers.length + 1) });
       m.markers.sort((a, z) => a.t - z.t);
@@ -275,8 +275,8 @@ L.video = (() => {
     if (on) {
       if (!m || !el) return L.toast('The video file is missing; find it again first');
       // start from the top of the video unless the playhead is already inside it
-      const want = L.pos * L.spb() - m.offset;
-      if (want < 0 || want >= m.dur - 0.1) E.seek(Math.max(0, m.offset) / L.spb());
+      const want = L.b2s(L.pos) - m.offset;
+      if (want < 0 || want >= m.dur - 0.1) E.seek(L.s2b(Math.max(0, m.offset)));
       fsUI.classList.add('full');
       if (fsUI.requestFullscreen) fsUI.requestFullscreen().catch(() => {});
       fsPlaying = null; wake();
@@ -309,13 +309,14 @@ L.video = (() => {
     const m = meta();
     row.hidden = !m;
     if (!m) return;
-    const ppb = L.view.ppb, spb = L.spb(), k = ppb / spb;
+    // seconds into the video to pixels from its left edge (tempo changes stretch the song's grid, not the film)
+    const ppb = L.view.ppb, x0 = L.s2b(m.offset) * ppb, X = t => L.s2b(m.offset + t) * ppb - x0;
     const cuts = m.cuts || [], status = finding && finding.my === token ? `finding cuts ${finding.pct}%` : cuts.length ? cuts.length + ' cut' + (cuts.length > 1 ? 's' : '') : '';
     row.innerHTML = `<div class="thead vhead"><div class="t-no">${L.icon('film')}</div><div class="t-main"><div class="t-name">${esc(m.name)}</div><div class="t-kind">Video / ${fmt(m.dur)}${status ? ' / ' + status : ''}${m.markers.length ? ' / ' + m.markers.length + ' marker' + (m.markers.length > 1 ? 's' : '') : ''}</div></div></div>
-      <div class="lane vlane"><div class="vclip" style="left:${m.offset * k}px;width:${m.dur * k}px" title="Drag to move the video in time">
-        ${thumbs.map((src, i) => `<img src="${src}" style="left:${i * thumbStep * k}px" draggable="false" alt="">`).join('')}
-        ${cuts.map((t, i) => `<i class="cut" data-cut="${i}" style="left:${t * k}px" title="Cut at ${fmt(t)}.${String(Math.floor(t * 10) % 10)}: click to jump here, right-click to forget it"></i>`).join('')}
-        ${m.markers.map((mk, i) => `<i class="mk" data-mk="${i}" style="left:${mk.t * k}px" title="${esc(mk.name)}: click to jump, double-click to rename, right-click to remove"><b>${esc(mk.name)}</b></i>`).join('')}
+      <div class="lane vlane"><div class="vclip" style="left:${x0}px;width:${X(m.dur)}px" title="Drag to move the video in time">
+        ${thumbs.map((src, i) => `<img src="${src}" style="left:${X(i * thumbStep)}px" draggable="false" alt="">`).join('')}
+        ${cuts.map((t, i) => `<i class="cut" data-cut="${i}" style="left:${X(t)}px" title="Cut at ${fmt(t)}.${String(Math.floor(t * 10) % 10)}: click to jump here, right-click to forget it"></i>`).join('')}
+        ${m.markers.map((mk, i) => `<i class="mk" data-mk="${i}" style="left:${X(mk.t)}px" title="${esc(mk.name)}: click to jump, double-click to rename, right-click to remove"><b>${esc(mk.name)}</b></i>`).join('')}
       </div></div>`;
   }
   row.addEventListener('contextmenu', e => { if (e.target.closest('.mk, .cut')) e.preventDefault(); });
@@ -324,28 +325,28 @@ L.video = (() => {
     if (cut) {
       const i = +cut.dataset.cut;
       if (e.button === 2) { m.cuts.splice(i, 1); return L.commit(); }
-      return E.seek((m.cuts[i] + m.offset) / L.spb());
+      return E.seek(L.s2b(m.cuts[i] + m.offset));
     }
     if (mk) {
       const i = +mk.dataset.mk;
       if (e.button === 2) { m.markers.splice(i, 1); return L.commit(); }
       if (L.dbl('mk' + i)) { L.askText('Marker name', m.markers[i].name, 'Rename').then(n => { if (n && m.markers[i]) { m.markers[i].name = n.slice(0, 24); L.commit(); } }); return; }
-      return E.seek((m.markers[i].t + m.offset) / L.spb());
+      return E.seek(L.s2b(m.markers[i].t + m.offset));
     }
     if (!clip || e.button !== 0) return;
-    const o0 = m.offset, k = L.view.ppb / L.spb(), snap = L.view.snap * L.spb();
+    const b0 = L.s2b(m.offset), snap = L.view.snap;
     let moved = false;
     L.drag(e, (dx, dy, ev) => {
-      let o = o0 + dx / k;
-      if (snap && !ev.shiftKey) o = Math.round(o / snap) * snap;
-      m.offset = o; moved = true; clip.style.left = o * k + 'px';
+      let b = b0 + dx / L.view.ppb;
+      if (snap && !ev.shiftKey) b = Math.round(b / snap) * snap;
+      m.offset = L.b2s(b); moved = true; clip.style.left = b * L.view.ppb + 'px';
     }, () => { if (moved) L.commit(); });
   });
 
   // ---------- per frame: keep the picture on the playhead ----------
   function tick(pos) {
     const m = meta(); if (!m || !el || !el.duration) return;
-    const want = pos * L.spb() - m.offset, inside = want >= 0 && want < el.duration - 0.02;
+    const want = L.b2s(pos) - m.offset, inside = want >= 0 && want < el.duration - 0.02;
     if (E.playing && inside) {
       // sound starts a moment after Play is pressed; wait until the playhead is really moving so the picture does not run ahead
       if (el.paused) { if (pos !== lastPos) { el.currentTime = want; el.play().catch(() => {}); } }
@@ -371,7 +372,7 @@ L.video = (() => {
     try {
       await L.lib.ready(L.project);
       E.stop(); L.project.loop.on = false;
-      const spb = L.spb(), from = Math.max(0, m.offset) / spb, to = (m.offset + m.dur) / spb;
+      const from = L.s2b(Math.max(0, m.offset)), to = L.s2b(m.offset + m.dur);
       E.seek(from);
       await new Promise(r => setTimeout(r, 400)); // let the picture settle on the first frame
       G.an.connect(dest);
