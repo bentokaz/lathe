@@ -359,16 +359,6 @@ L.cloud = (() => {
           <h3>Account</h3>
           <div class="sg-acct"></div>
           <p class="sg-stats">${n} song${n === 1 ? '' : 's'}${user ? ` / ${online} in your account` : ''}${shared ? ` / ${shared} shared` : ''}</p>
-          <section class="sg-release">
-            <h3>Put your music out</h3>
-            <p>Export the open song, then upload the file:</p>
-            <div class="sg-btns"><button data-a="mp3">${L.icon('down')}MP3 for sharing</button><button data-a="wav">${L.icon('down')}WAV, full quality</button></div>
-            <ul>
-              <li><b>SoundCloud</b>: free; <a href="https://soundcloud.com/upload" target="_blank" rel="noopener">upload the file there</a>. SoundCloud shows who plays it.</li>
-              <li><b>Spotify, Apple Music and the rest</b> only take songs through a distributor such as <a href="https://www.routenote.com" target="_blank" rel="noopener">RouteNote</a>, <a href="https://www.amuse.io" target="_blank" rel="noopener">Amuse</a> or <a href="https://distrokid.com" target="_blank" rel="noopener">DistroKid</a>, which also show your play counts. Most need an adult to sign up.</li>
-            </ul>
-            <p class="sg-fine">Lathe cannot post to these services or show their numbers itself: they only allow that for apps they have approved, which run servers of their own.</p>
-          </section>
         </aside>
         <section class="sg-main">
           <div class="sg-tools">
@@ -472,7 +462,6 @@ L.cloud = (() => {
     else if (a === 'new') { await newSong(); dlg.close(); L.toast('New song started. Your other songs are in File, My songs'); }
     else if (a === 'file') { dlg.close(); $('#f-open').click(); }
     else if (a === 'open') openSong(id);
-    else if (a === 'mp3' || a === 'wav') { dlg.close(); L.exporter.open('audio', a === 'mp3' ? 'mp3-320' : 'wav16'); }
     else if (a === 'dup') {
       let p = id === L.project.id ? JSON.parse(JSON.stringify(L.project)) : row.here ? await L.songs.get(id) : (await cloudGet(id)).p;
       p = { ...p, id: L.songId(), name: (p.name || 'Untitled') + ' copy' }; delete p.live;

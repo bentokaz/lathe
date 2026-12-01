@@ -211,8 +211,7 @@ L.exporter = (() => {
   dlg.addEventListener('change', e => { const k = e.target.dataset.x; if (k) { if (k === 'audioFmt') audioFmt = e.target.value; if (k === 'videoFmt') videoFmt = e.target.value; if (k === 'range') range = e.target.value; } });
   dlg.addEventListener('cancel', e => { if (busy) { e.preventDefault(); cancelled = true; } });
 
-  // k: what to export; fmt: an audio format to start on (My songs uses it for "export as MP3")
-  function open(k, fmt) { if (k) kind = k; if (fmt && AUDIO.some(a => a[0] === fmt)) audioFmt = fmt; draw(); dlg.showModal(); }
+  function open(k) { if (k) kind = k; draw(); dlg.showModal(); }
   $('#b-export').onclick = () => open();
   return { open, lib };
 })();

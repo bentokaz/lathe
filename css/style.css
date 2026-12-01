@@ -10,7 +10,7 @@
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; }
 body {
-  display: grid; grid-template-rows: 62px minmax(0, 1fr) 5px var(--dock, 336px);
+  display: grid; grid-template-rows: 62px minmax(0, 1fr) 5px min(var(--dock, 336px), max(120px, 100vh - 220px));
   background: var(--paper); color: var(--ink); overflow: hidden;
   font: 400 13px/1.3 var(--f); font-stretch: 88%;
   user-select: none; -webkit-user-select: none;
@@ -708,8 +708,18 @@ dl.cr dt { font: 600 12px var(--f); }
 .cursor svg { width: 14px; height: 18px; display: block; fill: var(--pc); stroke: #fff; stroke-width: 1.2; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .35)); }
 .cursor span { position: absolute; left: 12px; top: 14px; padding: 1px 5px; border-radius: 3px; background: var(--pc); color: #fff; font: 600 10px/14px var(--m, system-ui); white-space: nowrap; }
 .cursor.idle { opacity: .35; }
-#tabs button { display: flex; align-items: center; justify-content: center; gap: 7px; }
+/* the five tabs always fit the height of the panel: they tighten first, and in a short panel only the icons are left */
+#tabs { container-type: size; min-height: 0; overflow: hidden; }
+#tabs button { display: flex; align-items: center; justify-content: center; gap: 7px; flex: 0 1 auto; min-height: 0; white-space: nowrap; }
 #tabs button .ic { width: 14px; height: 14px; flex: none; transform: rotate(180deg); } /* upright: the tab itself is turned on its side */
+@container (max-height: 430px) {
+  #tabs button { flex: 1 1 0; padding: 3px 0; gap: 5px; letter-spacing: .06em; font-size: 10px; }
+  #tabs button .ic { width: 13px; height: 13px; }
+}
+@container (max-height: 325px) {
+  #tabs button span { display: none; }
+  #tabs button .ic { width: 15px; height: 15px; }
+}
 /* a tempo change, as a flag on the ruler */
 #ruler .tmk { position: absolute; bottom: 2px; z-index: 1; padding: 1px 5px 1px 4px; margin-left: -1px; border-left: 2px solid var(--sig); background: var(--ink-3); color: var(--paper); font: 600 9.5px/12px var(--m); cursor: pointer; white-space: nowrap; }
 #ruler .tmk::before { content: "♩="; font-weight: 400; opacity: .7; }
@@ -732,7 +742,7 @@ dl.cr dt { font: 600 12px var(--f); }
 .fb-file b { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .fb-file small { opacity: .65; }
 .fb-file .ib { width: 20px; height: 20px; }
-/* My songs as a page: the account and putting music out on the left, the songs on the right */
+/* My songs as a page: the account on the left, the songs on the right */
 #songs.page { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0; padding: 18px clamp(16px, 3vw, 40px) 0; display: none; flex-direction: column; }
 #songs.page[open] { display: flex; }
 #songs.page .sg-head h2 { font-size: 26px; margin: 0 0 12px; }
@@ -740,14 +750,7 @@ dl.cr dt { font: 600 12px var(--f); }
 .sg-side { overflow-y: auto; padding-bottom: 24px; }
 .sg-side h3 { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; margin: 0 0 8px; }
 .sg-side .sg-form { grid-template-columns: 1fr; }
-.sg-stats { font: 11px var(--m); color: var(--dim); margin: 8px 0 22px; }
-.sg-release { border-top: 2px solid var(--ink); padding-top: 12px; font-size: 13px; }
-.sg-release p { margin: 0 0 8px; }
-.sg-release ul { margin: 12px 0; padding-left: 18px; }
-.sg-release li { margin-bottom: 8px; line-height: 1.45; }
-.sg-release a { color: inherit; text-decoration-color: var(--sig); text-underline-offset: 3px; }
-.sg-release .sg-btns button { display: flex; align-items: center; gap: 6px; }
-.sg-fine { font-size: 11.5px; color: var(--ink-4); }
+.sg-stats { font: 11px var(--m); color: var(--dim); margin: 8px 0 0; }
 .sg-main { display: flex; flex-direction: column; min-height: 0; }
 .sg-main .sg-tools { margin: 0 0 12px; flex-wrap: wrap; align-items: center; }
 .sg-q { flex: 1; min-width: 140px; font: 14px var(--f); padding: 6px 9px; border: 1px solid var(--ink); border-radius: 2px; background: var(--paper-2); color: var(--ink); }
