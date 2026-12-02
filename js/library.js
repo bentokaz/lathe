@@ -67,6 +67,9 @@ L.lib = (() => {
     ['Glass bells', 'gm:celesta', { r: 0.8 }, { delay: { time: 0.75, fb: 0.4, mix: 0.28 }, reverb: { size: 3, mix: 0.35 } }],
     ['Mellow lead', 'synth:Whistle', {}, { chorus: { rate: 0.7, depth: 0.4, mix: 0.35 }, delay: { time: 0.5, fb: 0.3, mix: 0.2 }, reverb: { size: 2.2, mix: 0.25 } }],
     ['Bedroom bass', 'gm:electric_bass_finger', {}, { eq: { low: 2, mid: 0, high: -6 }, comp: { thr: -20, ratio: 4 } }],
+    // surf: a bright, twangy guitar picked near the bridge, drenched in a short, splashy (spring-like) reverb
+    ['Surf guitar', 'pluck:Clean electric', { pluck: { bright: 0.8, decay: 3.2, pos: 0.09, body: 0, tone: 9000, hp: 90 }, r: 0.25 }, { eq: { low: -3, mid: 1.5, high: 5 }, delay: { time: 0.25, fb: 0.15, mix: 0.12 }, reverb: { size: 1.6, mix: 0.5 } }],
+    ['Surf organ', 'gm:rock_organ', {}, { eq: { low: -2, mid: 2, high: 3 }, reverb: { size: 1.6, mix: 0.3 } }],
   ];
   const nice = n => { if (choirOf(n)) return choirOf(n)[0]; const s = n.replace(/^(lead|pad|fx)_\d_/, '').replace(/_+/g, ' '); return s[0].toUpperCase() + s.slice(1); };
 
@@ -74,7 +77,7 @@ L.lib = (() => {
     { name: 'Guitars, ukulele and plucked strings', items: PLUCKS.map(([label, pluck, strum, r]) => ({ kind: 'pluck', label, pluck, strum, r })) },
     { name: 'Built-in synth', items: Object.keys(L.PRESETS).map(k => ({ kind: 'synth', label: k })) },
     { name: 'Recorded choirs', items: CHOIRS.map(([label, dir, , tag]) => ({ kind: 'gm', name: 'mt:' + dir, label, tag })) },
-    { name: 'Indie and dream pop', items: COMBOS.map(([label, base, inst, fx]) => ({ kind: 'combo', label, base, inst, fx })) },
+    { name: 'Indie, dream pop and surf', items: COMBOS.map(([label, base, inst, fx]) => ({ kind: 'combo', label, base, inst, fx })) },
     { name: 'Drum kits', items: KITS.map(([label, tune, decay]) => ({ kind: 'kit', label, tune, decay })) },
     { name: 'Find any sound effect', search: true, items: [] },
     ...L.sfx.items(),
@@ -266,7 +269,7 @@ L.lib = (() => {
     else if (it.kind === 'synth') t.inst = { preset: it.label, ...L.PRESETS[it.label] };
     else if (it.kind === 'combo') {
       apply(t, byKey(it.base));
-      Object.assign(t.inst, it.inst, { preset: it.label });
+      Object.assign(t.inst, JSON.parse(JSON.stringify(it.inst)), { preset: it.label }); // a copy: nested settings must not be shared with the library
       for (const [k, v] of Object.entries(it.fx)) Object.assign(t.fx[k], v, { on: true });
     }
     else if (it.kind === 'pluck') { t.inst = { preset: it.label, pluck: { ...it.pluck }, strum: it.strum, r: it.r, gain: 1 }; if (!t.fx.reverb.on) Object.assign(t.fx.reverb, { on: true, size: 1.4, mix: 0.12 }); }

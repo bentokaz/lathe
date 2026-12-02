@@ -30,6 +30,8 @@ L.guide = (() => {
 
     S('garage', 'Rock', 'Garage rock', 'Loud, simple, fast. Three chords on a crunchy guitar, bass on the root in eighth notes, snare on beats two and four.', 9, 'Mixolydian', 148,
       ['gm:overdriven_guitar|Chords', 'gm:electric_bass_pick|Bass', 'gm:distortion_guitar|Melody', 'gm:rock_organ|Colour', 'kit:Standard|Drums'], [[0, 3, 4, 3], [0, 6, 3, 0]]),
+    S('surf', 'Rock', 'Surf rock', 'Fast, twangy and wet with reverb. Pick the tune on the surf guitar, play the same note over and over very fast for the famous shimmer (or slide down the neck at the start of a section), and keep the drums driving, with the floor tom pounding.', 4, 'Major', 168,
+      ['combo:Surf guitar|Melody', 'pluck:Clean electric|Chords', 'gm:electric_bass_pick|Bass', 'combo:Surf organ|Colour', 'gm:tenor_sax|Colour', 'kit:Roomy|Drums'], [[0, 3, 4, 3], [0, 5, 3, 4]]),
     S('ballad', 'Rock', 'Power ballad', 'Starts with piano, ends with everything. Slow chords, a guitar tune that holds its long notes, big drums.', 7, 'Major', 72,
       ['gm:acoustic_grand_piano|Chords', 'gm:electric_bass_finger|Bass', 'gm:distortion_guitar|Melody', 'gm:string_ensemble_1|Colour', 'kit:Roomy|Drums'], [[0, 4, 5, 3], [5, 3, 0, 4]]),
     S('boombap', 'Hip-hop and electronic', 'Boom bap', 'Dusty keys looped over a heavy kick and snare. Two or four bars repeated; the groove matters more than the notes.', 2, 'Minor', 90,
@@ -90,7 +92,7 @@ L.guide = (() => {
       ['pluck:Steel-string acoustic|Chords', 'gm:acoustic_bass|Bass', 'gm:harmonica|Melody', 'gm:banjo|Colour', 'gm:fiddle|Colour'], [[0, 3, 4, 0], [0, 5, 3, 4]]),
   ];
   // Hand-ranked by how widely each kind of music is listened to; Lathe has no play counts to go on.
-  const RANK = 'pop trap lofi club boombap indie bedroom garage ballad neon dream uke folk soul chip heroic melancholy chase shoegaze breakcore trio tender battle wonder forest boss mystery room ice dunes water house bossa hold store weather'.split(' ');
+  const RANK = 'pop trap lofi club boombap indie bedroom garage surf ballad neon dream uke folk soul chip heroic melancholy chase shoegaze breakcore trio tender battle wonder forest boss mystery room ice dunes water house bossa hold store weather'.split(' ');
   STYLES.sort((a, b) => RANK.indexOf(a.id) - RANK.indexOf(b.id));
   const GENRES = [...new Set(STYLES.map(s => s.genre))];
   const byId = id => STYLES.find(s => s.id === id) || null;
@@ -143,6 +145,8 @@ L.guide = (() => {
     boombap: [[36, 1, ['x.....x...x..o..', 'x..o..x.....x...', 'x.x...o...x.....', 'x......x..x.....']], [37, 0.9, ['....x.......x...', '....x..g....x...']], [39, 0.5, ['x.x.x.x.x.x.x.x.', 'x.x.x.x.x.xxx.x.']]],
     trap: [[36, 1, ['x......x..x.....', 'x.....x.o.x.....', 'x.......x..x..o.']], [38, 0.9, ['........x.......']], [39, 0.45, ['x.x.x.x.x.x.x.x.', 'xxxxxxxxxxxxxxxx', 'x.x.xxx.x.x.xxxx']]],
     bossa: [[36, 0.8, ['x..x..x.x..x..x.', 'x.....x.x.....x.']], [42, 0.6, ['x..x..x...x..x..', '..x..x..x..x..x.']], [39, 0.3, ['xxxxxxxxxxxxxxxx', 'x.x.x.x.x.x.x.x.']]],
+    // surf: a straight, driving beat, and in some takes the floor tom pounding eighth notes
+    surf: [[36, 0.95, ['x.......x.......', 'x.....x.x.......', 'x.......x.x.....']], [37, 0.9, ['....x.......x...', '....x.......x..g']], [39, 0.5, ['x.x.x.x.x.x.x.x.', 'x.x.x.x.x.x.x.xo']], [41, 0.6, ['................', 'x.x.x.x.x.x.x.x.', '................']]],
     swing: [[36, 0.55, ['x.......o.......', 'x...............']], [42, 0.45, ['....x.......x...']], [37, 0.3, ['......g.......g.', '..g.......g.....']], [39, 0.5, ['x...x.x.x...x.x.', 'x...x.x.x.x.x.x.']]],
   };
   // chord playing, per bar: [beat, length, level, which chord note (all of them when left out)]
@@ -154,6 +158,8 @@ L.guide = (() => {
     offbeat: () => [0.5, 1.5, 2.5, 3.5].map(b => [b, 0.4, 0.85]),
     stab: v => [[0, 1.5, 3], [0.5, 1.5, 2.75], [0, 0.75, 2, 2.75], [0, 2.5], [0.75, 2.75]][Math.floor(v * 5)].map(b => [b, 0.4, 0.9]),
     bossa: v => [[0, 1.5, 2.5], [0, 0.75, 2, 3.5], [0.5, 1.5, 3]][Math.floor(v * 3)].map(b => [b, 0.6, 0.85]),
+    // tremolo picking: the lowest chord note again and again, sixteen to a bar
+    trem: () => [...Array(16)].map((_, i) => [i / 4, 0.2, i % 4 ? 0.7 : 0.9, 0]),
     arp: v => [[0, 1, 2, 1, 0, 1, 2, 3], [0, 1, 2, 3, 2, 1, 0, 1], [0, 2, 1, 3, 0, 2, 1, 3], [3, 2, 1, 0, 3, 2, 1, 0]][Math.floor(v * 4)].map((k, i) => [i / 2, 0.9, i % 2 ? 0.7 : 0.85, k]),
   };
   // bass, per bar: [beat, length, level, r root | 3 third | 5 fifth | 8 octave | n leading into the next chord]
@@ -210,7 +216,7 @@ L.guide = (() => {
     indie: { dr: 'back', ch: ['eighths', 'pulse'], bs: ['eighths', 'roots'] }, shoegaze: { dr: 'half', ch: ['hold', 'eighths'], bs: ['eighths', 'hold'] },
     bossa: { dr: 'bossa', ch: ['bossa', 'offbeat'], bs: ['rootfifth'] }, hold: { dr: 'bossa', ch: ['halves', 'offbeat'], bs: ['rootfifth', 'walk'] },
     store: { dr: 'back', ch: ['offbeat', 'pulse'], bs: ['rootfifth'] }, weather: { dr: 'swing', ch: ['stab', 'halves'], bs: ['walk', 'rootfifth'], sw: 0.25 },
-    garage: { dr: 'back', ch: ['eighths', 'pulse'], bs: ['eighths'] }, ballad: { dr: 'half', ch: ['hold', 'arp', 'halves'], bs: ['hold', 'roots'] },
+    garage: { dr: 'back', ch: ['eighths', 'pulse'], bs: ['eighths'] }, surf: { dr: 'surf', ch: ['eighths', 'trem', 'eighths'], bs: ['walk', 'eighths', 'rootfifth'] }, ballad: { dr: 'half', ch: ['hold', 'arp', 'halves'], bs: ['hold', 'roots'] },
     boombap: { dr: 'boombap', ch: ['stab', 'hold'], bs: ['synco', 'roots'], sw: 0.25 }, trap: { dr: 'trap', ch: ['hold', 'arp'], bs: ['trap'] },
     club: { dr: 'four', ch: ['offbeat', 'stab'], bs: ['octave', 'offbass'] }, breakcore: { dr: 'break', ch: ['hold', 'arp', 'halves'], bs: ['hold', 'roots', 'synco'] }, trio: { dr: 'swing', ch: ['stab', 'halves'], bs: ['walk'], sw: 0.33 },
     soul: { dr: 'half', ch: ['hold', 'halves'], bs: ['synco', 'roots'], sw: 0.2 }, heroic: { ch: ['eighths', 'pulse'], bs: ['eighths', 'roots'] },
