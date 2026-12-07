@@ -75,7 +75,7 @@ L.arr = (() => {
   };
   // brings the clips around the view onto the page when it has scrolled past the ones that are there
   function refill() {
-    if (holding) return;
+    if (holding || !L.project) return;
     const ppb = L.view.ppb, w = root.clientWidth - HW, a = left();
     if (w <= 0 || (a >= win[0] && a + w / ppb <= win[1])) return;
     win = around();

@@ -90,9 +90,12 @@ L.guide = (() => {
       ['pluck:Ukulele|Chords', 'gm:acoustic_bass|Bass', 'gm:whistle|Melody', 'gm:glockenspiel|Colour', 'kit:Bedroom machine|Drums'], [[0, 4, 5, 3], [0, 5, 3, 4]]),
     S('folk', 'Chill and pop', 'Campfire folk', 'Strummed guitar, a harmonica tune and three easy chords.', 0, 'Major', 92,
       ['pluck:Steel-string acoustic|Chords', 'gm:acoustic_bass|Bass', 'gm:harmonica|Melody', 'gm:banjo|Colour', 'gm:fiddle|Colour'], [[0, 3, 4, 0], [0, 5, 3, 4]]),
+
+    S('credits', 'Ambient', 'End credits', 'Beautiful, slow and bittersweet, for the end of a story or a long walk. The first chords go IV, V, iii, vi, a turn that sounds hopeful and sad at the same time. Let the piano ripple, let the strings swell in underneath, keep the tune to a few long notes on the bells, leave plenty of space, and finish on the home chord.', 2, 'Major', 76,
+      ['combo:Credits piano|Chords', 'combo:Swell strings|Pad', 'combo:Glass bells|Melody', 'gm:cello|Bass', 'combo:Hazy voices|Colour', 'kit:Low and slow|Drums'], [[3, 4, 2, 5], [3, 4, 0, 0]], true),
   ];
   // Hand-ranked by how widely each kind of music is listened to; Lathe has no play counts to go on.
-  const RANK = 'pop trap lofi club boombap indie bedroom garage surf ballad neon dream uke folk soul chip heroic melancholy chase shoegaze breakcore trio tender battle wonder forest boss mystery room ice dunes water house bossa hold store weather'.split(' ');
+  const RANK = 'pop trap lofi club boombap indie bedroom garage surf ballad neon dream uke folk soul chip heroic melancholy credits chase shoegaze breakcore trio tender battle wonder forest boss mystery room ice dunes water house bossa hold store weather'.split(' ');
   STYLES.sort((a, b) => RANK.indexOf(a.id) - RANK.indexOf(b.id));
   const GENRES = [...new Set(STYLES.map(s => s.genre))];
   const byId = id => STYLES.find(s => s.id === id) || null;
@@ -147,6 +150,8 @@ L.guide = (() => {
     bossa: [[36, 0.8, ['x..x..x.x..x..x.', 'x.....x.x.....x.']], [42, 0.6, ['x..x..x...x..x..', '..x..x..x..x..x.']], [39, 0.3, ['xxxxxxxxxxxxxxxx', 'x.x.x.x.x.x.x.x.']]],
     // surf: a straight, driving beat, and in some takes the floor tom pounding eighth notes
     surf: [[36, 0.95, ['x.......x.......', 'x.....x.x.......', 'x.......x.x.....']], [37, 0.9, ['....x.......x...', '....x.......x..g']], [39, 0.5, ['x.x.x.x.x.x.x.x.', 'x.x.x.x.x.x.x.xo']], [41, 0.6, ['................', 'x.x.x.x.x.x.x.x.', '................']]],
+    // walk: barely there, a soft kick and a light backbeat on beat three, so the song keeps walking without waking anyone
+    walk: [[36, 0.42, ['x.......o.......', 'x.........o.....', 'x...............']], [37, 0.32, ['........x.......', '........x......g']], [39, 0.22, ['x.x.x.x.x.x.x.x.', 'x...x...x...x...', '..x...x...x...x.']]],
     swing: [[36, 0.55, ['x.......o.......', 'x...............']], [42, 0.45, ['....x.......x...']], [37, 0.3, ['......g.......g.', '..g.......g.....']], [39, 0.5, ['x...x.x.x...x.x.', 'x...x.x.x.x.x.x.']]],
   };
   // chord playing, per bar: [beat, length, level, which chord note (all of them when left out)]
@@ -160,6 +165,8 @@ L.guide = (() => {
     bossa: v => [[0, 1.5, 2.5], [0, 0.75, 2, 3.5], [0.5, 1.5, 3]][Math.floor(v * 3)].map(b => [b, 0.6, 0.85]),
     // tremolo picking: the lowest chord note again and again, sixteen to a bar
     trem: () => [...Array(16)].map((_, i) => [i / 4, 0.2, i % 4 ? 0.7 : 0.9, 0]),
+    // a slow piano ripple across the chord, each note left to ring
+    ripple: v => [[0, 1, 2, 4, 3, 2, 1, 2], [0, 2, 4, 2, 3, 4, 2, 1], [0, 2, 1, 3, 2, 4, 3, 2]][Math.floor(v * 3)].map((k, i) => [i / 2, 1.8, i % 2 ? 0.62 : i % 4 ? 0.72 : 0.85, k]),
     arp: v => [[0, 1, 2, 1, 0, 1, 2, 3], [0, 1, 2, 3, 2, 1, 0, 1], [0, 2, 1, 3, 0, 2, 1, 3], [3, 2, 1, 0, 3, 2, 1, 0]][Math.floor(v * 4)].map((k, i) => [i / 2, 0.9, i % 2 ? 0.7 : 0.85, k]),
   };
   // bass, per bar: [beat, length, level, r root | 3 third | 5 fifth | 8 octave | n leading into the next chord]
@@ -216,6 +223,7 @@ L.guide = (() => {
     indie: { dr: 'back', ch: ['eighths', 'pulse'], bs: ['eighths', 'roots'] }, shoegaze: { dr: 'half', ch: ['hold', 'eighths'], bs: ['eighths', 'hold'] },
     bossa: { dr: 'bossa', ch: ['bossa', 'offbeat'], bs: ['rootfifth'] }, hold: { dr: 'bossa', ch: ['halves', 'offbeat'], bs: ['rootfifth', 'walk'] },
     store: { dr: 'back', ch: ['offbeat', 'pulse'], bs: ['rootfifth'] }, weather: { dr: 'swing', ch: ['stab', 'halves'], bs: ['walk', 'rootfifth'], sw: 0.25 },
+    credits: { dr: 'walk', ch: ['ripple', 'ripple', 'arp', 'halves'], bs: ['hold', 'roots'] },
     garage: { dr: 'back', ch: ['eighths', 'pulse'], bs: ['eighths'] }, surf: { dr: 'surf', ch: ['eighths', 'trem', 'eighths'], bs: ['walk', 'eighths', 'rootfifth'] }, ballad: { dr: 'half', ch: ['hold', 'arp', 'halves'], bs: ['hold', 'roots'] },
     boombap: { dr: 'boombap', ch: ['stab', 'hold'], bs: ['synco', 'roots'], sw: 0.25 }, trap: { dr: 'trap', ch: ['hold', 'arp'], bs: ['trap'] },
     club: { dr: 'four', ch: ['offbeat', 'stab'], bs: ['octave', 'offbass'] }, breakcore: { dr: 'break', ch: ['hold', 'arp', 'halves'], bs: ['hold', 'roots', 'synco'] }, trio: { dr: 'swing', ch: ['stab', 'halves'], bs: ['walk'], sw: 0.33 },
@@ -236,7 +244,7 @@ L.guide = (() => {
     const swing = b => b + (Math.abs(b % 1 - 0.5) < 1e-6 ? sw * 0.5 : 0);
     // this take's choices: how the chords and bass are played, where the chords sit, how loose it is
     const comp = any(R, F.ch), cv = R(), bass = any(R, F.bs), bv = R(), low = 52 + Math.floor(R() * 6), hum = 0.06 + R() * 0.06;
-    const chords = [], bline = [], drums = [];
+    const chords = [], bline = [], drums = [], pad = [];
     prog.forEach((d, bar) => {
       const ps = (s.sev ? [0, 2, 4, 6] : [0, 2, 4]).map(k => fold(tone(d, k), low)).sort((a, b) => a - b);
       ps.push(ps[0] + 12);
@@ -244,6 +252,8 @@ L.guide = (() => {
         const notes = k === undefined ? ps.slice(0, -1) : [ps[k % ps.length]];
         notes.forEach(p => chords.push({ p, s: bar * 4 + swing(b), l, v: vel(0.62 * v + (R() - 0.5) * hum) }));
       }
+      // a held chord for a Pad part, an octave above the chords, swelling in each bar
+      [0, 2, 4].map(k => fold(tone(d, k), low + 7)).forEach(p => pad.push({ p, s: bar * 4, l: 3.95, v: 0.4 }));
       const root = fold(tone(d, 0), 31), next = fold(tone(prog[(bar + 1) % bars], 0), 31);
       const iv = { r: root, 3: fold(tone(d, 2), root), 5: fold(tone(d, 4), root), 8: root + 12, n: next + (R() < 0.5 ? -1 : 1) };
       for (const [b, l, v, k] of BASS[bass](bv)) bline.push({ p: iv[k], s: bar * 4 + swing(b), l, v: vel(0.8 * v + (R() - 0.5) * hum) });
@@ -266,7 +276,7 @@ L.guide = (() => {
         if (bar % 8 === 0 && R() < 0.5) drums.push({ p: 43, s: bar * 4, l: 0.5, v: 0.6 });
       }
     }
-    return { chords, bass: bline, drums };
+    return { chords, bass: bline, drums, pad };
   }
 
   // A tune for previews only: chord notes on the strong beats, steps along the scale in between.
@@ -302,6 +312,8 @@ L.guide = (() => {
     chords.clips.push({ id: L.uid(), gen: id, name: prog.map(d => names[d].name).join(' '), start, len, notes: b.chords });
     const bassSpec = s.inst.find(i => i.role === 'Bass');
     if (bassSpec) addInst(bassSpec.k).clips.push({ id: L.uid(), gen: id, name: 'Bass', start, len, notes: b.bass });
+    const padSpec = s.inst.find(i => i.role === 'Pad');
+    if (padSpec) addInst(padSpec.k).clips.push({ id: L.uid(), gen: id, name: 'Pad', start, len, notes: b.pad });
     const drumSpec = s.inst.find(i => i.role === 'Drums');
     if (drumSpec && b.drums.length) addInst(drumSpec.k).clips.push({ id: L.uid(), gen: id, name: 'Beat', start, len, notes: b.drums });
     L.project.gen = { id, pi, seed, start, style: s.id };
@@ -330,7 +342,7 @@ L.guide = (() => {
       t.clips.push({ id: L.uid(), start: 0, len: prog.length * 4, notes });
       proj.tracks.push(t);
     };
-    add('Chords', b.chords, 0.62); add('Bass', b.bass, 0.74); add('Drums', b.drums, 0.7); add('Melody', tune(s, prog, seed ^ 0x5bd1e995), 0.74);
+    add('Chords', b.chords, 0.62); add('Bass', b.bass, 0.74); add('Pad', b.pad, 0.55); add('Drums', b.drums, 0.7); add('Melody', tune(s, prog, seed ^ 0x5bd1e995), 0.74);
     return proj;
   }
   function preview(id) {
