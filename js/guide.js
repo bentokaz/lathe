@@ -93,9 +93,11 @@ L.guide = (() => {
 
     S('credits', 'Ambient', 'End credits', 'Beautiful, slow and bittersweet, for the end of a story or a long walk. The first chords go IV, V, iii, vi, a turn that sounds hopeful and sad at the same time. Let the piano ripple, let the strings swell in underneath, keep the tune to a few long notes on the bells, leave plenty of space, and finish on the home chord.', 2, 'Major', 76,
       ['combo:Credits piano|Chords', 'combo:Swell strings|Pad', 'combo:Glass bells|Melody', 'gm:cello|Bass', 'combo:Hazy voices|Colour', 'kit:Low and slow|Drums'], [[3, 4, 2, 5], [3, 4, 0, 0]], true),
+    S('walk', 'Ambient', 'Walk and talk', 'Warm, bouncy and a little wistful, like a long walk with friends. Pitched voices hop between the chord notes and get an answer back, soft clicks keep time like footsteps, and a gentle synth carries the chords. Answer the voices with a tune of your own on the lead, and let the song build one part at a time. For a sadder take, slow it down and lean on the vi chord.', 11, 'Major', 100,
+      ['combo:Soft synth keys|Chords', 'combo:Jumping voices|Hop', 'combo:Mellow lead|Melody', 'synth:Sub|Bass', 'combo:Dream pad|Pad', 'combo:Glass bells|Colour', 'kit:Tight|Drums'], [[0, 4, 5, 3], [0, 2, 3, 4]], true),
   ];
   // Hand-ranked by how widely each kind of music is listened to; Lathe has no play counts to go on.
-  const RANK = 'pop trap lofi club boombap indie bedroom garage surf ballad neon dream uke folk soul chip heroic melancholy credits chase shoegaze breakcore trio tender battle wonder forest boss mystery room ice dunes water house bossa hold store weather'.split(' ');
+  const RANK = 'pop trap lofi club boombap indie bedroom garage surf ballad neon dream uke folk soul chip heroic melancholy credits walk chase shoegaze breakcore trio tender battle wonder forest boss mystery room ice dunes water house bossa hold store weather'.split(' ');
   STYLES.sort((a, b) => RANK.indexOf(a.id) - RANK.indexOf(b.id));
   const GENRES = [...new Set(STYLES.map(s => s.genre))];
   const byId = id => STYLES.find(s => s.id === id) || null;
@@ -152,6 +154,8 @@ L.guide = (() => {
     surf: [[36, 0.95, ['x.......x.......', 'x.....x.x.......', 'x.......x.x.....']], [37, 0.9, ['....x.......x...', '....x.......x..g']], [39, 0.5, ['x.x.x.x.x.x.x.x.', 'x.x.x.x.x.x.x.xo']], [41, 0.6, ['................', 'x.x.x.x.x.x.x.x.', '................']]],
     // walk: barely there, a soft kick and a light backbeat on beat three, so the song keeps walking without waking anyone
     walk: [[36, 0.42, ['x.......o.......', 'x.........o.....', 'x...............']], [37, 0.32, ['........x.......', '........x......g']], [39, 0.22, ['x.x.x.x.x.x.x.x.', 'x...x...x...x...', '..x...x...x...x.']]],
+    // steps: rim clicks on every beat like footsteps, a soft heel of a kick and ticking hats
+    steps: [[42, 0.55, ['x...x...x...x...', 'x...x...x...x.o.']], [36, 0.45, ['x.......x.......', 'x.........o.....']], [39, 0.25, ['..x...x...x...x.', 'x.xx..x.x.xx..x.', '..x...x...x...xo']], [38, 0.35, ['....o.......o...', '................']]],
     swing: [[36, 0.55, ['x.......o.......', 'x...............']], [42, 0.45, ['....x.......x...']], [37, 0.3, ['......g.......g.', '..g.......g.....']], [39, 0.5, ['x...x.x.x...x.x.', 'x...x.x.x.x.x.x.']]],
   };
   // chord playing, per bar: [beat, length, level, which chord note (all of them when left out)]
@@ -223,6 +227,7 @@ L.guide = (() => {
     indie: { dr: 'back', ch: ['eighths', 'pulse'], bs: ['eighths', 'roots'] }, shoegaze: { dr: 'half', ch: ['hold', 'eighths'], bs: ['eighths', 'hold'] },
     bossa: { dr: 'bossa', ch: ['bossa', 'offbeat'], bs: ['rootfifth'] }, hold: { dr: 'bossa', ch: ['halves', 'offbeat'], bs: ['rootfifth', 'walk'] },
     store: { dr: 'back', ch: ['offbeat', 'pulse'], bs: ['rootfifth'] }, weather: { dr: 'swing', ch: ['stab', 'halves'], bs: ['walk', 'rootfifth'], sw: 0.25 },
+    walk: { dr: 'steps', ch: ['pulse', 'halves', 'offbeat'], bs: ['rootfifth', 'roots'], hop: true },
     credits: { dr: 'walk', ch: ['ripple', 'ripple', 'arp', 'halves'], bs: ['hold', 'roots'] },
     garage: { dr: 'back', ch: ['eighths', 'pulse'], bs: ['eighths'] }, surf: { dr: 'surf', ch: ['eighths', 'trem', 'eighths'], bs: ['walk', 'eighths', 'rootfifth'] }, ballad: { dr: 'half', ch: ['hold', 'arp', 'halves'], bs: ['hold', 'roots'] },
     boombap: { dr: 'boombap', ch: ['stab', 'hold'], bs: ['synco', 'roots'], sw: 0.25 }, trap: { dr: 'trap', ch: ['hold', 'arp'], bs: ['trap'] },
@@ -233,6 +238,9 @@ L.guide = (() => {
     lofi: { dr: 'boombap', ch: ['hold', 'halves'], bs: ['synco', 'roots'], sw: 0.3 }, pop: { dr: 'back', ch: ['eighths', 'pulse', 'halves'], bs: ['roots', 'eighths'] },
     neon: { dr: 'back', ch: ['hold', 'pulse'], bs: ['eighths', 'octave'] }, uke: { dr: 'back', ch: ['eighths'], bs: ['rootfifth', 'roots'] }, folk: { ch: ['eighths', 'pulse'], bs: ['rootfifth'] },
   };
+  // Hopping voices: a phrase that jumps between chord notes in the first bar of each pair, and a short answer in the second.
+  const HOPS = [[[0, 0.4], [0.5, 0.4], [1, 0.9], [2, 0.4], [2.5, 0.4], [3, 0.9]], [[0, 0.9], [1, 0.4], [1.5, 0.4], [2, 0.4], [2.5, 1.3]], [[0, 0.4], [0.75, 0.4], [1.5, 0.9], [2.5, 0.4], [3, 0.9]]];
+  const LEAPS = [[0, 2, 1, 3, 2, 4], [4, 2, 3, 1, 2, 0], [0, 4, 2, 3, 1, 2]];
   const feelOf = s => FEEL[s.id] || (s.inst.some(i => i.role === 'Drums') ? BAND : STILL);
   const vel = v => Math.round(L.clamp(v, 0.1, 1) * 100) / 100;
 
@@ -244,7 +252,8 @@ L.guide = (() => {
     const swing = b => b + (Math.abs(b % 1 - 0.5) < 1e-6 ? sw * 0.5 : 0);
     // this take's choices: how the chords and bass are played, where the chords sit, how loose it is
     const comp = any(R, F.ch), cv = R(), bass = any(R, F.bs), bv = R(), low = 52 + Math.floor(R() * 6), hum = 0.06 + R() * 0.06;
-    const chords = [], bline = [], drums = [], pad = [];
+    const chords = [], bline = [], drums = [], pad = [], hop = [];
+    const hp = F.hop ? any(R, HOPS) : null, hl = F.hop ? any(R, LEAPS) : null;
     prog.forEach((d, bar) => {
       const ps = (s.sev ? [0, 2, 4, 6] : [0, 2, 4]).map(k => fold(tone(d, k), low)).sort((a, b) => a - b);
       ps.push(ps[0] + 12);
@@ -254,6 +263,10 @@ L.guide = (() => {
       }
       // a held chord for a Pad part, an octave above the chords, swelling in each bar
       [0, 2, 4].map(k => fold(tone(d, k), low + 7)).forEach(p => pad.push({ p, s: bar * 4, l: 3.95, v: 0.4 }));
+      if (hp) {
+        const ans = bar % 2 === 1, notes = ans ? hp.slice(-2).map(([b, l], i) => [2 + i, l]) : hp;
+        notes.forEach(([b, l], i) => hop.push({ p: ps[(ans ? hl[hl.length - 1 - i] : hl[i % hl.length]) % ps.length] + 12, s: bar * 4 + b, l, v: vel((ans ? 0.5 : 0.65) + (R() - 0.5) * hum) }));
+      }
       const root = fold(tone(d, 0), 31), next = fold(tone(prog[(bar + 1) % bars], 0), 31);
       const iv = { r: root, 3: fold(tone(d, 2), root), 5: fold(tone(d, 4), root), 8: root + 12, n: next + (R() < 0.5 ? -1 : 1) };
       for (const [b, l, v, k] of BASS[bass](bv)) bline.push({ p: iv[k], s: bar * 4 + swing(b), l, v: vel(0.8 * v + (R() - 0.5) * hum) });
@@ -276,7 +289,7 @@ L.guide = (() => {
         if (bar % 8 === 0 && R() < 0.5) drums.push({ p: 43, s: bar * 4, l: 0.5, v: 0.6 });
       }
     }
-    return { chords, bass: bline, drums, pad };
+    return { chords, bass: bline, drums, pad, hop };
   }
 
   // A tune for previews only: chord notes on the strong beats, steps along the scale in between.
@@ -314,6 +327,8 @@ L.guide = (() => {
     if (bassSpec) addInst(bassSpec.k).clips.push({ id: L.uid(), gen: id, name: 'Bass', start, len, notes: b.bass });
     const padSpec = s.inst.find(i => i.role === 'Pad');
     if (padSpec) addInst(padSpec.k).clips.push({ id: L.uid(), gen: id, name: 'Pad', start, len, notes: b.pad });
+    const hopSpec = s.inst.find(i => i.role === 'Hop');
+    if (hopSpec) addInst(hopSpec.k).clips.push({ id: L.uid(), gen: id, name: 'Voices', start, len, notes: b.hop });
     const drumSpec = s.inst.find(i => i.role === 'Drums');
     if (drumSpec && b.drums.length) addInst(drumSpec.k).clips.push({ id: L.uid(), gen: id, name: 'Beat', start, len, notes: b.drums });
     L.project.gen = { id, pi, seed, start, style: s.id };
@@ -342,7 +357,7 @@ L.guide = (() => {
       t.clips.push({ id: L.uid(), start: 0, len: prog.length * 4, notes });
       proj.tracks.push(t);
     };
-    add('Chords', b.chords, 0.62); add('Bass', b.bass, 0.74); add('Pad', b.pad, 0.55); add('Drums', b.drums, 0.7); add('Melody', tune(s, prog, seed ^ 0x5bd1e995), 0.74);
+    add('Chords', b.chords, 0.62); add('Bass', b.bass, 0.74); add('Pad', b.pad, 0.55); add('Hop', b.hop, 0.7); add('Drums', b.drums, 0.7); add('Melody', tune(s, prog, seed ^ 0x5bd1e995), 0.74);
     return proj;
   }
   function preview(id) {

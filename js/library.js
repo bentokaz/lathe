@@ -71,6 +71,8 @@ L.lib = (() => {
     ['Surf guitar', 'pluck:Clean electric', { pluck: { bright: 0.8, decay: 3.2, pos: 0.09, body: 0, tone: 9000, hp: 90 }, r: 0.25 }, { eq: { low: -3, mid: 1.5, high: 5 }, delay: { time: 0.25, fb: 0.15, mix: 0.12 }, reverb: { size: 1.6, mix: 0.5 } }],
     ['Credits piano', 'gm:acoustic_grand_piano', { r: 1.4 }, { eq: { low: -1, mid: 0, high: -3 }, delay: { time: 0.75, fb: 0.3, mix: 0.14 }, reverb: { size: 4.5, mix: 0.38 } }],
     ['Swell strings', 'gm:string_ensemble_2', { a: 0.7, r: 1.8 }, { eq: { low: -2, mid: 0, high: -2 }, reverb: { size: 4.5, mix: 0.4 } }],
+    ['Jumping voices', 'gm:voice_oohs', { r: 0.25 }, { chorus: { rate: 0.6, depth: 0.3, mix: 0.25 }, eq: { low: -4, mid: 1, high: 2 }, delay: { time: 0.45, fb: 0.3, mix: 0.2 }, reverb: { size: 2.6, mix: 0.3 } }],
+    ['Soft synth keys', 'synth:Keys', { cut: 2200, r: 0.6 }, { chorus: { rate: 0.5, depth: 0.5, mix: 0.4 }, reverb: { size: 2.4, mix: 0.25 } }],
     ['Surf organ', 'gm:rock_organ', {}, { eq: { low: -2, mid: 2, high: 3 }, reverb: { size: 1.6, mix: 0.3 } }],
   ];
   const nice = n => { if (choirOf(n)) return choirOf(n)[0]; const s = n.replace(/^(lead|pad|fx)_\d_/, '').replace(/_+/g, ' '); return s[0].toUpperCase() + s.slice(1); };
