@@ -313,12 +313,19 @@
   };
 
   // ---- audio buffer store (IndexedDB) ----
-  const idb = () => new Promise((res, rej) => {
+  let dbp = null;
+  const idb = () => dbp || (dbp = new Promise((res, rej) => {
     const r = indexedDB.open('lathe', 3);
     r.onupgradeneeded = () => ['buf', 'vid', 'songs'].forEach(s => { if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s); });
-    r.onsuccess = () => res(r.result);
-    r.onerror = () => rej(r.error);
-  });
+    r.onsuccess = () => {
+      const db = r.result;
+      // another tab upgrading the database, or the browser closing it, means opening it again next time
+      db.onversionchange = () => { db.close(); dbp = null; };
+      db.onclose = () => { dbp = null; };
+      res(db);
+    };
+    r.onerror = () => { dbp = null; rej(r.error); };
+  }));
   const idbReq = (store, mode, fn) => idb().then(db => new Promise((res, rej) => { const q = fn(db.transaction(store, mode).objectStore(store)); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }));
   L.idbPut = (store, key, val) => idbReq(store, 'readwrite', s => s.put(val, key));
   L.idbGet = (store, key) => idbReq(store, 'readonly', s => s.get(key));

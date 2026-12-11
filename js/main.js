@@ -8,28 +8,60 @@
     const p = L.project;
     if (document.activeElement !== $('#pname')) $('#pname').value = p.name;
     if (document.activeElement !== $('#bpm')) $('#bpm').value = p.bpm;
+    keyBox(p);
     $('#b-loop').classList.toggle('on', p.loop.on);
     document.title = p.name + ' / Lathe';
   };
   L.on('change', renderAll);
+
+  // ---------- the song's key ----------
+  const NOTE = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  function keyBox(p) {
+    const k = p.songKey, r = $('#sk-root'), s = $('#sk-scale');
+    r.innerHTML = '<option value="">None</option>' + NOTE.map((n, i) => `<option value="${i}"${k && k.key === i ? ' selected' : ''}>${n}</option>`).join('');
+    s.innerHTML = Object.keys(L.perf.SCALES).map(n => `<option${(k ? k.scale : 'Major') === n ? ' selected' : ''}>${n}</option>`).join('');
+    s.disabled = !k;
+  }
+  $('#sk-root').onchange = async e => {
+    const p = L.project, was = p.songKey, v = e.target.value;
+    if (v === '') { delete p.songKey; L.commit(); return; }
+    const key = +v, notes = p.tracks.filter(t => t.type === 'synth').flatMap(t => t.clips).reduce((n, c) => n + c.notes.length, 0);
+    p.songKey = { key, scale: was ? was.scale : 'Major' };
+    // the nearest way up or down to the new key
+    const by = was ? ((key - was.key + 18) % 12) - 6 : 0;
+    if (by && notes && await L.ask(`Move the notes already in the song ${Math.abs(by)} semitone${Math.abs(by) === 1 ? '' : 's'} ${by > 0 ? 'up' : 'down'}, from ${NOTE[was.key]} to ${NOTE[key]}, so the song plays in its new key? Drums and recorded audio stay as they are.`, 'Move the notes', 'Only change the key')) {
+      for (const t of p.tracks) if (t.type === 'synth') for (const c of t.clips) for (const n of c.notes) n.p = clamp(n.p + by, 0, 127);
+      L.toast(`Song moved to ${NOTE[key]} ${p.songKey.scale.toLowerCase()}`, 3000);
+    }
+    L.commit();
+  };
+  $('#sk-scale').onchange = e => { if (L.project.songKey) { L.project.songKey.scale = e.target.value; L.commit(); } };
   L.on('sel', renderAll);
   L.on('transport', () => {
     $('#b-play').classList.toggle('on', E.playing);
     $('#b-rec').classList.toggle('on', E.recording);
   });
 
+  // Sounds opens as a page of its own over the whole window; the other tabs live in the panel at the bottom.
+  let docked = 'editor';
   L.showTab = tab => {
-    $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-    ['editor', 'keys', 'guide', 'sounds', 'mixer'].forEach(id => { $('#' + id).hidden = tab !== id; });
-    if (tab === 'editor') L.ed.render();
+    const snd = tab === 'sounds';
+    if (!snd) docked = tab;
+    $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === (snd ? 'sounds' : docked)));
+    ['editor', 'keys', 'guide', 'mixer'].forEach(id => { $('#' + id).hidden = docked !== id; });
+    $('#sounds').hidden = !snd;
+    document.body.classList.toggle('snd-open', snd);
+    if (snd) { L.lib.render(); const q = $('#sounds .lib-q'); if (q && matchMedia('(pointer: fine)').matches) q.focus({ preventScroll: true }); }
+    if (docked === 'editor' && !snd) L.ed.render();
   };
+  L.closeSounds = () => { if (!$('#sounds').hidden) L.showTab(docked); };
   // dropdown menus: one open at a time, any other click closes them
   document.addEventListener('click', e => {
     const mb = e.target.closest('.menu > button');
     $$('.menu').forEach(m => m.classList.toggle('open', !!mb && m === mb.parentElement && !m.classList.contains('open')));
   });
 
-  $('#tabs').onclick = e => { if (e.target.dataset.tab) L.showTab(e.target.dataset.tab); };
+  $('#tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) L.showTab(b.dataset.tab); };
 
   $('#grip').addEventListener('pointerdown', e => {
     const h0 = $('#dock').offsetHeight;
@@ -116,6 +148,7 @@
   const typing = e => { const t = e.target; return (t.tagName === 'INPUT' && t.type !== 'range') || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || !!document.querySelector('dialog[open]'); };
 
   addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !$('#sounds').hidden && !document.querySelector('dialog[open]')) { e.preventDefault(); L.closeSounds(); return; }
     if (typing(e)) { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.target.blur(); return; }
     const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey, ed = L.focus === 'ed';
     if (mod) {
@@ -245,8 +278,12 @@
     if (!await fits()) return;
     const shared = await L.files.openFromLink();
     if (shared && await L.ask(`Open the shared song <b>${L.esc(shared.name)}</b>? You get your own copy to play and change. The song you had open stays in File, My songs.`, 'Open it', 'Not now')) p = shared;
-    await L.loadBuffers(L.usedBuffers(p));
-    await L.video.restore(p);
+    // Lathe must open even when the browser's storage or the network is slow or stuck:
+    // each of these gets a few seconds, then the song opens anyway and they finish behind it
+    const soon = (job, ms) => Promise.race([job.catch(e => console.warn(e)), new Promise(r => setTimeout(() => r('late'), ms))]);
+    const bufs = L.loadBuffers(L.usedBuffers(p));
+    if (await soon(bufs, 8000) === 'late') bufs.then(() => L.arr.render(), () => {});
+    await soon(L.video.restore(p), 6000);
     $('#snap').value = L.view.snap;
     L.setProject(p);
     requestAnimationFrame(frame);

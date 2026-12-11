@@ -44,6 +44,12 @@
     <button id="b-metro" title="Metronome click on or off (M)" aria-label="Metronome"><svg viewBox="0 0 16 16"><path d="M6 1h4l3 14H3zM7.4 3L5.2 13h5.6L8.6 3z"/><rect x="7.5" y="5" width="1" height="7" transform="rotate(18 8 12)"/></svg></button>
   </div>
 
+  <div id="songkey" title="The key of the whole song. Its notes are marked on the keyboard and in the editor, and the chord pads follow it">
+    <label for="sk-root">Key</label>
+    <select id="sk-root"></select>
+    <select id="sk-scale" aria-label="Scale"></select>
+  </div>
+
   <div id="status" aria-live="polite"></div>
   <div id="busy" hidden><i></i><span></span></div>
 

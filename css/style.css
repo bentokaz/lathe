@@ -32,7 +32,7 @@ select {
   background-size: 4px 4px; background-position: right 5px center, right 1px center; background-repeat: no-repeat;
 }
 select option { background: var(--paper); color: var(--ink); }
-.lbl, label > span, #tempo label, #corner label {
+.lbl, label > span, #tempo label, #songkey label, #corner label {
   font-size: 9.5px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; font-stretch: 78%; color: var(--dim);
 }
 
@@ -295,6 +295,11 @@ button.ib { width: 28px; height: 26px; padding: 0; display: inline-grid; place-i
 #b-metro { grid-column: 3; grid-row: 1 / 3; align-self: center; width: 34px; height: 38px; padding: 0; margin-left: 10px; display: grid; place-items: center; }
 #b-metro svg { width: 16px; height: 16px; fill: currentColor; }
 #b-metro.on { background: var(--sig); border-color: var(--sig); color: var(--on-sig); }
+#songkey { display: grid; grid-template-columns: auto auto; align-content: center; column-gap: 6px; padding: 0 14px; border-right: 1px solid var(--rule); }
+#songkey label { grid-column: 1 / 3; }
+#songkey select { border: 0; border-bottom: 1px solid var(--ink); border-radius: 0; background: none; padding: 1px 0; font-size: 15px; font-weight: 700; max-width: 108px; }
+#sk-root { width: 58px; }
+#songkey select:disabled { color: var(--dim); }
 
 .t-del { display: grid; place-items: center; }
 .t-del .ic { width: 13px; height: 13px; }
@@ -708,17 +713,44 @@ dl.cr dt { font: 600 12px var(--f); }
 .cursor svg { width: 14px; height: 18px; display: block; fill: var(--pc); stroke: #fff; stroke-width: 1.2; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .35)); }
 .cursor span { position: absolute; left: 12px; top: 14px; padding: 1px 5px; border-radius: 3px; background: var(--pc); color: #fff; font: 600 10px/14px var(--m, system-ui); white-space: nowrap; }
 .cursor.idle { opacity: .35; }
-/* the five tabs always fit the height of the panel: they tighten first, and in a short panel only the icons are left */
-#tabs { container-type: size; min-height: 0; overflow: hidden; }
-#tabs button { display: flex; align-items: center; justify-content: center; gap: 7px; flex: 0 1 auto; min-height: 0; white-space: nowrap; }
-#tabs button .ic { width: 14px; height: 14px; flex: none; transform: rotate(180deg); } /* upright: the tab itself is turned on its side */
-@container (max-height: 430px) {
-  #tabs button { flex: 1 1 0; padding: 3px 0; gap: 5px; letter-spacing: .06em; font-size: 10px; }
-  #tabs button .ic { width: 13px; height: 13px; }
-}
-@container (max-height: 325px) {
-  #tabs button span { display: none; }
+/* the five tabs: upright, all the same size, an icon over a short label. They share the panel's height,
+   tighten in a short panel and keep only their icons in a very short one */
+#dock { grid-template-columns: 58px minmax(0, 1fr); }
+#tabs { container-type: size; min-height: 0; overflow: hidden; padding: 5px 4px; gap: 4px; }
+#tabs button { writing-mode: horizontal-tb; transform: none; width: 100%; flex: 0 1 60px; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 4px 0; border-radius: 4px; font-size: 9.5px; letter-spacing: .06em; line-height: 1; white-space: nowrap; }
+#tabs button .ic { width: 18px; height: 18px; flex: none; transform: none; }
+@container (max-height: 320px) {
+  #tabs { gap: 2px; padding: 3px 4px; }
+  #tabs button { flex: 1 1 0; gap: 3px; padding: 2px 0; font-size: 9px; letter-spacing: .02em; }
   #tabs button .ic { width: 15px; height: 15px; }
+}
+@container (max-height: 230px) {
+  #tabs button span { display: none; }
+}
+
+/* Sounds: a page of its own over the whole window, with big, easy targets */
+.lib-top { display: none; }
+body.snd-open #sounds { position: fixed; inset: 0; z-index: 35; background: var(--paper); grid-template-columns: 270px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+body.snd-open .lib-top { grid-column: 1 / -1; display: flex; align-items: center; gap: 20px; padding: 14px clamp(16px, 3vw, 40px) 12px; border-bottom: 2px solid var(--ink); }
+.lib-top h2 { font-size: 32px; font-weight: 700; font-stretch: 75%; line-height: 1; }
+.lib-for { flex: 1; font-size: 13.5px; font-weight: 300; color: var(--ink-4); }
+.lib-for b { font-weight: 700; }
+.lib-x { font-size: 26px; line-height: 1; width: 40px; height: 40px; }
+body.snd-open .lib-q { font-size: 15px; padding: 13px 16px; }
+body.snd-open .lib-side nav button { font-size: 15px; padding: 11px 16px; }
+body.snd-open .lib-side nav button small { font-size: 11px; }
+body.snd-open .lib-main { padding: 20px clamp(16px, 3vw, 40px) 30px; }
+body.snd-open .lib-head h2 { font-size: 30px; }
+body.snd-open .lib-head p { font-size: 13.5px; }
+body.snd-open .lib-list { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+body.snd-open .lib-list button { min-height: 58px; align-items: center; border: 1px solid var(--rule); border-radius: 4px; padding: 12px 16px; font-size: 16px; background: var(--paper-2); }
+body.snd-open .lib-list button:hover { border-color: var(--ink); }
+body.snd-open .lib-list button small { font-size: 10.5px; }
+body.snd-open .lib-list button.cur { border-color: var(--ink); box-shadow: inset 6px 0 0 var(--sig); padding-left: 20px; }
+@media (max-width: 700px) {
+  body.snd-open #sounds { grid-template-columns: 1fr; grid-template-rows: auto auto minmax(0, 1fr); }
+  body.snd-open .lib-side { max-height: 34vh; border-right: 0; border-bottom: 2px solid var(--ink); }
+  .lib-for { display: none; }
 }
 /* a tempo change, as a flag on the ruler */
 #ruler .tmk { position: absolute; bottom: 2px; z-index: 1; padding: 1px 5px 1px 4px; margin-left: -1px; border-left: 2px solid var(--sig); background: var(--ink-3); color: var(--paper); font: 600 9.5px/12px var(--m); cursor: pointer; white-space: nowrap; }
@@ -769,4 +801,32 @@ dl.cr dt { font: 600 12px var(--f); }
   .sg-side, .sg-main, #songs.page .sg-list { overflow: visible; }
   .sg-main { order: -1; display: block; min-height: auto; }
   #songs.page .sg-list { flex: none; padding-bottom: 8px; }
+}
+
+/* the top bar fits narrower screens (school laptops are often 1366 or 1280 wide): spacing tightens first, then the
+   clock and the feedback button get smaller */
+#songkey { padding: 0 10px; }
+#sk-root { width: 46px; }
+#songkey #sk-scale { max-width: 96px; }
+@media (max-width: 1420px) {
+  #clock { min-width: 0; padding: 6px 12px 0 12px; }
+  #transport, #tempo { padding: 0 10px; }
+  #file { padding: 0 8px; }
+  #b-metro { margin-left: 6px; }
+}
+@media (max-width: 1240px) {
+  #pos { font-size: 30px; }
+  #clock { padding: 8px 10px 0; }
+  #tempo span { display: none; }
+  #tempo { column-gap: 0; }
+}
+@media (max-width: 1120px) {
+  #status { display: none; }
+  /* both are also in the menus: Work together in File, Feedback in Settings */
+  #b-together, #b-fb { display: none; }
+  #brand { width: 160px; }
+  #clock { min-width: 100px; }
+  #pos { font-size: 26px; }
+  #transport { padding: 0 6px; }
+  #songkey #sk-scale { max-width: 82px; }
 }

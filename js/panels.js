@@ -23,7 +23,9 @@ L.panels = (() => {
     ['inst.r', 'Release', 0.02, 4, 0, sec, true],
   ];
   const STRUM = ['inst.strum', 'Strum', 0, 0.06, 0.001, v => v ? Math.round(v * 1000) + ' ms' : 'off'];
-  const SAMPLED = [['inst.gain', 'Level', 0, 2, 0.01, pct], SYNTH[9], STRUM];
+  // how long a note takes to fade in; the eighth entry is the value shown when the track has none of its own
+  const FADE = ['inst.a', 'Fade in', 0.001, 2, 0, v => v < 0.01 ? 'instant' : sec(v), true, 0.004];
+  const SAMPLED = [['inst.gain', 'Level', 0, 2, 0.01, pct], FADE, SYNTH[9], STRUM];
   const PLUCK = [['inst.pluck.bright', 'Brightness', 0, 1, 0.01, pct], ['inst.pluck.decay', 'Ring time', 0.3, 8, 0, sec, true], ['inst.pluck.pos', 'Pluck point', 0.05, 0.5, 0.01, pct], ['inst.pluck.body', 'Body', 0, 800, 10, v => v ? Math.round(v) + ' Hz' : 'none'], STRUM, SAMPLED[0], SYNTH[9]];
   const KIT = [
     ['inst.tune', 'Tune', -12, 12, 1, v => (v > 0 ? '+' : '') + v + ' st'],
@@ -50,7 +52,7 @@ L.panels = (() => {
 
   const row = (t, d) => {
     if (d.sel) { const v = get(t, d.sel) || ''; return `<label class="prm sel2"><span>${d.label}</span><select data-fs="${d.sel}">${d.opts(t).map(([o, s]) => `<option value="${esc(o)}"${o === v ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></label>`; }
-    const v = get(t, d[0]);
+    const v = get(t, d[0]) ?? d[7];
     return `<label class="prm"><span>${d[1]}</span><input type="range" data-p="${d[0]}" ${d[6] ? 'min="0" max="1000" step="1"' : `min="${d[2]}" max="${d[3]}" step="${d[4]}"`} value="${toPos(d, v)}"><output>${d[5](v)}</output></label>`;
   };
   const sel = (key, val, opts) => `<select data-s="${key}">${opts.map(o => `<option${o === val ? ' selected' : ''}>${o}</option>`).join('')}</select>`;
@@ -73,7 +75,7 @@ L.panels = (() => {
     } else if (t.type === 'synth' && t.inst.pluck) {
       inst = `${sound}<p class="i-note">Modelled plucked string. Chords are strummed string by string; set Strum to off for a block chord.</p>${PLUCK.map(d => row(t, d)).join('')}`;
     } else if (t.type === 'synth' && t.inst.sf && L.lib.choir(t.inst.sf)) {
-      inst = `${sound}<p class="i-note">Real singers, recorded one note at a time on Mellotron tape. Long notes hold for as long as you like.</p>${SAMPLED.slice(0, 2).map(d => row(t, d)).join('')}`;
+      inst = `${sound}<p class="i-note">Real singers, recorded one note at a time on Mellotron tape. Long notes hold for as long as you like.</p>${SAMPLED.slice(0, 3).map(d => row(t, d)).join('')}`;
     } else if (t.type === 'synth' && t.inst.sf) {
       const fonts = [['', 'Best for this instrument'], ['MusyngKite/', 'Set A (MusyngKite)'], ['FatBoy/', 'Set B (FatBoy)'], ['FluidR3_GM/', 'Set C (FluidR3)']];
       inst = `${sound}<div class="prm sel2"><span>Recording</span><select data-s="font" title="Each set is a different recording of the instrument; try them">${fonts.map(([v, s]) => `<option value="${v}"${(t.inst.font || '') === v ? ' selected' : ''}>${s}</option>`).join('')}</select></div><p class="i-note">Sampled instrument. Bowed, blown and held sounds sustain for as long as the note; plucked and struck ones ring out naturally.</p>${SAMPLED.map(d => row(t, d)).join('')}`;

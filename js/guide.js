@@ -101,13 +101,15 @@ L.guide = (() => {
   STYLES.sort((a, b) => RANK.indexOf(a.id) - RANK.indexOf(b.id));
   const GENRES = [...new Set(STYLES.map(s => s.genre))];
   const byId = id => STYLES.find(s => s.id === id) || null;
-  const active = () => byId(L.project.guide);
+  // the style in use, in the song's key when the song has one of its own
+  const active = () => { const s = byId(L.project.guide), k = L.project.songKey; return s && k ? { ...s, key: k.key, scale: k.scale } : s; };
+  const keyed = () => L.project.songKey || active();
   let view = null, applied;
 
   // ---------- what the rest of the app asks ----------
-  const scale = () => { const s = active(); return s ? { key: s.key, pcs: new Set(P.SCALES[s.scale].map(x => (x + s.key) % 12)), name: NOTE[s.key] + ' ' + s.scale.toLowerCase() } : null; };
+  const scale = () => { const s = keyed(); return s ? { key: s.key, pcs: new Set(P.SCALES[s.scale].map(x => (x + s.key) % 12)), name: NOTE[s.key] + ' ' + s.scale.toLowerCase() } : null; };
   const degs = () => { const s = active(); return s ? [...new Set(s.prog.flat())] : []; };
-  const sig = () => L.project.guide || '';
+  const sig = () => (L.project.guide || '') + (L.project.songKey ? '|' + L.project.songKey.key + L.project.songKey.scale : '');
   const items = () => { const s = active(); return s ? s.inst.map(i => L.lib.byKey(i.k)).filter(Boolean) : null; };
 
   // ---------- tracks ----------
@@ -127,7 +129,7 @@ L.guide = (() => {
   function use(id) {
     const s = byId(id);
     E.reanchor();
-    L.project.guide = id; L.project.bpm = s.bpm;
+    L.project.guide = id; L.project.bpm = s.bpm; L.project.songKey = { key: s.key, scale: s.scale };
     s.inst.forEach(i => addInst(i.k));
     const mel = has((s.inst.find(i => i.role === 'Melody') || s.inst[0]).k);
     L.sel.track = mel.id; L.sel.clip = null;
@@ -372,14 +374,14 @@ L.guide = (() => {
 
   // ---------- panel ----------
   const pvBtn = x => `<button class="g-pv${playing === x.id ? ' on' : ''}" data-pv="${x.id}" title="${playing === x.id ? 'Stop the preview' : 'Hear what ' + x.name + ' sounds like'}" aria-label="Preview ${x.name}">${L.icon(playing === x.id ? 'stop' : 'play')}</button>`;
-  const row = (x, s, act) => `<div class="g-row"><button data-style="${x.id}" class="${x === s ? 'on' : ''}">${x.name}${x === act ? '<small>in use</small>' : ''}</button>${pvBtn(x)}</div>`;
+  const row = (x, s, act) => `<div class="g-row"><button data-style="${x.id}" class="${x.id === s.id ? 'on' : ''}">${x.name}${act && x.id === act.id ? '<small>in use</small>' : ''}</button>${pvBtn(x)}</div>`;
   const nav = (s, act) => '<h4>Most popular</h4>' + STYLES.slice(0, 8).map(x => row(x, s, act)).join('') + GENRES.map(g => `<h4>${g}</h4>` + STYLES.filter(x => x.genre === g).map(x => row(x, s, act)).join('')).join('');
   function render() {
     // keep the chord pads on the style's key
-    if (applied !== sig()) { applied = sig(); const s = active(); P.S.sev = !!(s && s.sev); if (s) { P.S.key = s.key; P.S.scale = s.scale; } }
+    if (applied !== sig()) { applied = sig(); const s = active(), k = keyed(); P.S.sev = !!(s && s.sev); if (k) { P.S.key = k.key; P.S.scale = k.scale; } }
     const act = active();
     if (!byId(view)) view = act ? act.id : STYLES[0].id;
-    const s = byId(view), on = act === s, sc = new Set(P.SCALES[s.scale].map(x => (x + s.key) % 12));
+    const s0 = byId(view), on = !!act && act.id === s0.id, s = on ? act : s0, sc = new Set(P.SCALES[s.scale].map(x => (x + s.key) % 12));
     const chords = P.chordsFor(s.key, s.scale, 4, s.sev);
     // rebuilding the panel would jump the lists back to the top
     const keep = ['.g-side nav', '.g-main'].map(q => { const el = host.querySelector(q); return el ? el.scrollTop : 0; });
@@ -429,7 +431,7 @@ L.guide = (() => {
   });
   host.addEventListener('pointerdown', e => {
     const b = e.target.closest('.g-ch'); if (!b) return;
-    const s = byId(view), ps = P.chordsFor(s.key, s.scale, 4, s.sev)[+b.dataset.deg].pitches;
+    const act = active(), s = act && act.id === view ? act : byId(view), ps = P.chordsFor(s.key, s.scale, 4, s.sev)[+b.dataset.deg].pitches;
     const chordTrack = has(s.inst.find(i => i.role === 'Chords').k), sel = L.trackById(L.sel.track);
     const tid = (chordTrack || (sel && sel.type === 'synth' ? sel : L.project.tracks.find(t => t.type === 'synth')) || {}).id;
     if (!tid) return L.toast('Add a synth track to hear chords');
