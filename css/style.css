@@ -102,7 +102,7 @@ input[type=range]::-moz-range-thumb { width: 7px; height: 15px; background: var(
 .trow.sel .t-no { color: var(--ink); font-weight: 700; }
 .t-main { min-width: 0; }
 .t-name { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.t-kind { font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); font-stretch: 78%; }
+.t-kind { font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); font-stretch: 78%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* one line, always: a long sound name wrapping pushed the volume slider out of reach */
 .t-btns { display: flex; gap: 2px; }
 .t-btns button { width: 22px; height: 20px; padding: 0; }
 .t-del { font-size: 15px; line-height: 1; border-color: transparent; color: var(--dim); }

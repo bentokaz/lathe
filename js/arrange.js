@@ -44,7 +44,7 @@ L.arr = (() => {
       <div class="trow${t.id === L.sel.track ? ' sel' : ''}" data-track="${t.id}">
         <div class="thead">
           <div class="t-no">${pad(i + 1, 2)}</div>
-          <div class="t-main"><div class="t-name">${esc(t.name)}</div>${t.showAuto ? autoPick(t) : `<div class="t-kind">${kind(t)}</div>`}</div>
+          <div class="t-main"><div class="t-name">${esc(t.name)}</div>${t.showAuto ? autoPick(t) : `<div class="t-kind" title="${esc(kind(t))}">${esc(kind(t))}</div>`}</div>
           <div class="t-btns">${switches(t)}<button data-act="showAuto" class="sw-auto${t.showAuto ? ' on' : ''}" title="Automation: draw how volume, pan, filter, reverb or echo change over time" aria-label="Automation" aria-pressed="${!!t.showAuto}">${L.icon('auto')}</button><button data-act="dup" title="Duplicate track: a copy with the same sound, effects and clips" aria-label="Duplicate track">${L.icon('dup')}</button><button data-act="del" class="t-del" title="Delete track (Ctrl+Z brings it back)" aria-label="Delete track">${L.icon('trash')}</button></div>
           <input class="t-vol" type="range" min="0" max="1" step="0.005" value="${t.vol}" title="Volume">
           <div class="t-meter" data-meter="${t.id}" data-dir="x"><i></i></div>
