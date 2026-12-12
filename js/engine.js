@@ -255,11 +255,17 @@ L.engine = (() => {
     peaks.set(b, m || 1); return m || 1;
   };
   function smpVoice(g, dest, I, pitch, vel, t) {
-    const buf = L.buffers.get(I.smp);
+    // an instrument made from several recorded notes plays the one nearest the key; each knows its exact pitch and loop
+    let z = null;
+    if (I.zones && I.zones.length) for (const q of I.zones) if (L.buffers.get(q.id) && (!z || Math.abs(q.root - pitch) < Math.abs(z.root - pitch))) z = q;
+    const buf = L.buffers.get(z ? z.id : I.smp);
     if (!buf) return { release() {}, kill() {} };
-    const c = g.ctx, s = c.createBufferSource(), amp = c.createGain(), a = I.a ?? 0.005, r = I.r ?? 0.3, start = Math.min(I.start || 0, buf.duration - 0.01);
-    s.buffer = buf; s.playbackRate.value = 2 ** ((pitch - (I.root ?? 60)) / 12);
-    if (I.loop && I.mode !== 'shot') { s.loop = true; s.loopStart = start; s.loopEnd = buf.duration; }
+    const c = g.ctx, s = c.createBufferSource(), amp = c.createGain(), a = I.a ?? 0.005, r = I.r ?? 0.3, start = z ? 0 : Math.min(I.start || 0, buf.duration - 0.01);
+    s.buffer = buf; s.playbackRate.value = 2 ** ((pitch - (z ? z.root : I.root ?? 60)) / 12);
+    if (I.loop && I.mode !== 'shot') {
+      if (z) { if (z.ls != null) { s.loop = true; s.loopStart = z.ls; s.loopEnd = z.le; } }
+      else { s.loop = true; s.loopStart = start; s.loopEnd = buf.duration; }
+    }
     const lvl = vel * 0.5 / peakOf(buf) * (I.gain ?? 1);
     amp.gain.setValueAtTime(0, t); amp.gain.linearRampToValueAtTime(lvl, t + a);
     s.connect(amp).connect(dest); s.start(t, start); bendOn(dest, s);
@@ -689,6 +695,7 @@ L.engine = (() => {
 
   // ---------- files ----------
   E.decode = ab => { ensure(); return ctx.decodeAudioData(ab); };
+  E.context = () => { ensure(); return ctx; };
   // Offline render, much faster than real time. from/dur in seconds of song time (from may be negative when a
   // video starts before the song); film = { buffer, gain } is the video's own sound, starting at `from`.
   E.renderBuffer = async (o = {}) => {

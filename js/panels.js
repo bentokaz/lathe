@@ -63,8 +63,15 @@ L.panels = (() => {
     const i = L.project.tracks.indexOf(t);
     let inst;
     const sound = `<div class="prm sel2"><span>Sound</span><button class="i-sound" data-a="browse" title="Open the sound library"><b>${esc(t.inst ? t.inst.preset || 'Standard' : '')}</b>${L.icon('browse')}</button></div>`
-      + (t.type === 'synth' && !t.inst.smp ? `<button class="i-own" data-a="sampler" title="Play any sound on the keys: a file, or a recording in this song">${L.icon('open')} Use your own sound (sampler)…</button>` : '');
-    if (t.type === 'synth' && t.inst.smp) {
+      + (t.type === 'synth' && !t.inst.smp ? `<button class="i-own" data-a="maker" title="Record yourself singing or playing a note, and play it on every key">${L.icon('mic')} Make an instrument from your voice…</button><button class="i-own" data-a="sampler" title="Play any sound on the keys: a file, or a recording in this song">${L.icon('open')} Use a sound file (sampler)…</button>` : '');
+    if (t.type === 'synth' && t.inst.zones) {
+      const zs = t.inst.zones;
+      inst = `<div class="prm sel2"><span>Sound</span><button class="i-sound" data-a="browse" title="Open the sound library"><b>${esc(t.inst.smpName || 'My instrument')}</b>${L.icon('browse')}</button></div>
+        <p class="i-note">Your own instrument, made from ${zs.length} recorded note${zs.length > 1 ? 's' : ''} (${zs.map(z => NOTES[Math.round(z.root) % 12] + (Math.floor(Math.round(z.root) / 12) - 1)).join(', ')}). Each key plays the nearest one, tuned to the key.</p>
+        <button class="i-own" data-a="maker">${L.icon('mic')} Change or add notes…</button>
+        <label class="prm sel2"><span>Long notes</span><select data-sm="loop"><option value="">Play the recording once</option><option value="1"${t.inst.loop ? ' selected' : ''}>Keep going while held</option></select></label>
+        ${[['inst.a', 'Attack', 0.001, 2, 0, sec, true], SYNTH[9], SAMPLED[0], STRUM].map(d => row(t, d)).join('')}`;
+    } else if (t.type === 'synth' && t.inst.smp) {
       const b = L.buffers.get(t.inst.smp), dur = b ? b.duration : 0;
       inst = `<div class="prm sel2"><span>Sound</span><button class="i-sound" data-a="sampler" title="Pick another sound"><b>${esc(t.inst.smpName || 'Sample')}</b>${L.icon('open')}</button></div>
         <p class="i-note">Sampler: your sound, played higher or lower on each key. ${b ? `${dur.toFixed(2)} s long; on ${NOTES[(t.inst.root ?? 60) % 12]}${Math.floor((t.inst.root ?? 60) / 12) - 1} it plays as recorded.` : 'The sound is still loading.'}</p>
@@ -120,6 +127,7 @@ L.panels = (() => {
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
     if (a === 'browse') return L.showTab('sounds');
     if (a === 'sampler') return pickSample(t);
+    if (a === 'maker') return L.maker.open(t);
     if (a === 'up' && i > 0) [ts[i - 1], ts[i]] = [ts[i], ts[i - 1]];
     else if (a === 'down' && i < ts.length - 1) [ts[i + 1], ts[i]] = [ts[i], ts[i + 1]];
     else if (a === 'dup') return L.arr.dupTrack(t);
@@ -154,7 +162,8 @@ L.panels = (() => {
     for (const tr of L.project.tracks) for (const c of tr.clips) if (c.buf && L.buffers.get(c.buf) && !recs.some(r => r.id === c.buf)) recs.push({ id: c.buf, name: c.name || tr.name, dur: L.buffers.get(c.buf).duration });
     pick.innerHTML = `<div class="sg-head"><h2>Sampler sound</h2><button class="ib" data-a="close" aria-label="Close">×</button></div>
       <p class="fb-how">Any short sound works: a sung note, a clap, a word, a note from a real instrument. It plays at its own pitch on the key Lathe finds for it, and higher or lower on the others.</p>
-      <button class="strong" data-a="file">${L.icon('open')} Choose a sound file…</button>
+      <button class="strong" data-a="maker">${L.icon('mic')} Record your own notes instead…</button>
+      <button data-a="file">${L.icon('open')} Choose a sound file…</button>
       ${recs.length ? `<h3>Or a recording in this song</h3><ul class="smp-list">${recs.map(r => `<li><button data-id="${esc(r.id)}" data-n="${esc(r.name)}">${esc(r.name)} <small>${r.dur.toFixed(1)} s</small></button></li>`).join('')}</ul>` : ''}`;
     pick.showModal();
   }
@@ -162,6 +171,7 @@ L.panels = (() => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.a === 'close') pick.close();
     else if (b.dataset.a === 'file') fileIn.click();
+    else if (b.dataset.a === 'maker') { pick.close(); L.maker.open(pickFor); }
     else if (b.dataset.id) { pick.close(); useSample(pickFor, b.dataset.id, b.dataset.n); }
   });
   fileIn.onchange = async () => {

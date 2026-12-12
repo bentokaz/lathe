@@ -365,5 +365,5 @@
     } catch { /* no IndexedDB: audio clips will be silent after reload */ }
   };
   // recordings and imported audio in clips, and the sounds that samplers play
-  L.usedBuffers = p => new Set(p.tracks.flatMap(t => [...t.clips.map(c => c.buf), t.inst && t.inst.smp].filter(Boolean)));
+  L.usedBuffers = p => new Set(p.tracks.flatMap(t => [...t.clips.map(c => c.buf), t.inst && t.inst.smp, ...(t.inst && t.inst.zones ? t.inst.zones.map(z => z.id) : [])].filter(Boolean)));
 })();

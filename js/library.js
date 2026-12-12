@@ -245,7 +245,7 @@ L.lib = (() => {
   const cats = () => { const g = L.guide && L.guide.items(); return g ? [{ name: 'Suggested for this style', items: g }, ...ALL] : ALL; };
   function render() {
     if (!host.querySelector('.lib-side')) {
-      host.innerHTML = `<div class="lib-top"><h2>Sounds</h2><p class="lib-for"></p><button class="ib lib-x" data-a="close" title="Back to the song (Esc)" aria-label="Close">&times;</button></div><div class="lib-side"><input class="lib-q" type="search" placeholder="Search ${TOTAL} sounds" spellcheck="false"><nav></nav></div><div class="lib-main"><div class="lib-head"></div><div class="lib-list"></div><div class="sx" hidden></div></div>`;
+      host.innerHTML = `<div class="lib-top"><h2>Sounds</h2><p class="lib-for"></p><button class="lib-make" data-a="maker">Make your own instrument…</button><button class="ib lib-x" data-a="close" title="Back to the song (Esc)" aria-label="Close">&times;</button></div><div class="lib-side"><input class="lib-q" type="search" placeholder="Search ${TOTAL} sounds" spellcheck="false"><nav></nav></div><div class="lib-main"><div class="lib-head"></div><div class="lib-list"></div><div class="sx" hidden></div></div>`;
       host.querySelector('.lib-q').oninput = e => { query = e.target.value.trim().toLowerCase(); render(); };
     }
     const t = L.trackById(L.sel.track), I = current();
@@ -302,6 +302,7 @@ L.lib = (() => {
   host.addEventListener('click', e => {
     const c = e.target.closest('[data-cat]'), b = e.target.closest('[data-k]');
     if (e.target.closest('[data-a="close"]')) L.closeSounds();
+    else if (e.target.closest('[data-a="maker"]')) { L.closeSounds(); L.maker.open(L.trackById(L.sel.track)); }
     else if (c) { cat = +c.dataset.cat; query = ''; host.querySelector('.lib-q').value = ''; render(); }
     else if (b) pick(ALL.flatMap(x => x.items).find(it => it.kind === b.dataset.k && it.label === b.dataset.l && (it.name || '') === (b.dataset.n || '')));
   });

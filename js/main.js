@@ -115,10 +115,14 @@
   const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer;
   const fileName = () => L.project.name.replace(/[^\w\- ]+/g, '').trim() || 'project';
 
-  function save() {
+  // the whole song with its recordings, as one file that File, Open project file reads back
+  L.projectBlob = () => {
     const audio = {};
     for (const id of L.usedBuffers(L.project)) { const b = L.buffers.get(id); if (b) audio[id] = b64(L.wav(b)); }
-    L.download(new Blob([JSON.stringify({ lathe: 1, project: { ...L.project, live: undefined }, audio })], { type: 'application/json' }), fileName() + '.lathe.json');
+    return new Blob([JSON.stringify({ lathe: 1, project: { ...L.project, live: undefined }, audio })], { type: 'application/json' });
+  };
+  function save() {
+    L.download(L.projectBlob(), fileName() + '.lathe.json');
     L.toast('Project file saved');
   }
   $('#b-save').onclick = save;

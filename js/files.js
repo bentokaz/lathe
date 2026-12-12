@@ -65,9 +65,10 @@ L.files = (() => {
     out.push(0, 0xff, 0x2f, 0);
     return [0x4d, 0x54, 0x72, 0x6b, ...u32(out.length), ...out];
   }
-  function exportMidi() {
-    const p = L.project, tracks = p.tracks.filter(t => t.type !== 'audio' && t.clips.length);
-    if (!tracks.length) return L.toast('There are no notes to export');
+  // A type-1 MIDI file: one track per instrument. nameOf can rename the tracks (the game export names them like its stems).
+  function midiBytes(nameOf = t => t.name, only = null) {
+    const p = L.project, tracks = p.tracks.filter(t => t.type !== 'audio' && t.clips.length && (!only || only.includes(t)));
+    if (!tracks.length) return null;
     const tick = b => Math.round(b * PPQ), tempo = (t, bpm) => { const us = Math.round(60e6 / bpm); return { t, o: 0, d: [0xff, 0x51, 3, (us >> 16) & 255, (us >> 8) & 255, us & 255] }; };
     // the starting tempo, then each change in the song
     const head = chunk([{ t: 0, o: 0, d: text(3, p.name) }, tempo(0, p.bpm), { t: 0, o: 0, d: [0xff, 0x58, 4, 4, 2, 24, 8] }, ...(p.tempo || []).filter(([b]) => b > 0).map(([b, v]) => tempo(tick(b), v))]);
@@ -75,7 +76,7 @@ L.files = (() => {
     let chan = 0;
     const body = tracks.map(t => {
       const drums = t.type === 'drums', ch = drums ? 9 : CH[chan++ % CH.length];
-      const ev = [{ t: 0, o: 0, d: text(3, t.name) }];
+      const ev = [{ t: 0, o: 0, d: text(3, nameOf(t)) }];
       if (!drums) ev.push({ t: 0, o: 0, d: [0xc0 | ch, program(t)] });
       for (const c of t.clips) for (const n of notesOf(c)) {
         const key = drums ? DRUM_OUT[((n.p - 36) % L.DRUMS.length + L.DRUMS.length) % L.DRUMS.length] : n.p, vel = Math.max(1, Math.min(127, Math.round(n.v * 127)));
@@ -84,7 +85,12 @@ L.files = (() => {
       return chunk(ev);
     });
     const hdr = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 1 + body.length, PPQ >> 8, PPQ & 255];
-    L.download(new Blob([new Uint8Array([...hdr, ...head, ...body.flat()])], { type: 'audio/midi' }), fileName() + '.mid');
+    return { bytes: new Uint8Array([...hdr, ...head, ...body.flat()]), count: tracks.length };
+  }
+  function exportMidi() {
+    const m = midiBytes(); if (!m) return L.toast('There are no notes to export');
+    const tracks = { length: m.count };
+    L.download(new Blob([m.bytes], { type: 'audio/midi' }), fileName() + '.mid');
     L.toast(`Exported ${fileName()}.mid (${tracks.length} track${tracks.length > 1 ? 's' : ''}; audio tracks are not part of MIDI)`, 6000);
   }
 
@@ -219,5 +225,5 @@ L.files = (() => {
   }
 
   $('#b-share').onclick = shareLink;
-  return { exportMp3, exportMidi, importMidi, parseMidi, shareLink, openFromLink, notesOf, decodeAudioFile };
+  return { midiBytes, exportMp3, exportMidi, importMidi, parseMidi, shareLink, openFromLink, notesOf, decodeAudioFile };
 })();

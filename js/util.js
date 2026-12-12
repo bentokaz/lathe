@@ -68,18 +68,21 @@ L.drawWave = (cv, buf, t0, t1, col) => {
   }
 };
 
-L.wav = buf => {
-  const ch = buf.numberOfChannels, n = buf.length, out = new DataView(new ArrayBuffer(44 + n * ch * 2));
+L.wav = (buf, bits = 16) => {
+  const ch = buf.numberOfChannels, n = buf.length, B = bits / 8, size = n * ch * B, out = new DataView(new ArrayBuffer(44 + size));
   const str = (o, s) => { for (let i = 0; i < s.length; i++) out.setUint8(o + i, s.charCodeAt(i)); };
-  str(0, 'RIFF'); out.setUint32(4, 36 + n * ch * 2, true); str(8, 'WAVEfmt ');
+  str(0, 'RIFF'); out.setUint32(4, 36 + size, true); str(8, 'WAVEfmt ');
   out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, ch, true);
-  out.setUint32(24, buf.sampleRate, true); out.setUint32(28, buf.sampleRate * ch * 2, true);
-  out.setUint16(32, ch * 2, true); out.setUint16(34, 16, true); str(36, 'data'); out.setUint32(40, n * ch * 2, true);
+  out.setUint32(24, buf.sampleRate, true); out.setUint32(28, buf.sampleRate * ch * B, true);
+  out.setUint16(32, ch * B, true); out.setUint16(34, bits, true); str(36, 'data'); out.setUint32(40, size, true);
   const data = []; for (let c = 0; c < ch; c++) data.push(buf.getChannelData(c));
   let o = 44;
   for (let i = 0; i < n; i++) for (let c = 0; c < ch; c++) {
     const v = L.clamp(data[c][i], -1, 1);
-    out.setInt16(o, v < 0 ? v * 0x8000 : v * 0x7fff, true); o += 2;
+    if (bits === 24) {
+      const s = Math.round(v < 0 ? v * 0x800000 : v * 0x7fffff);
+      out.setUint8(o, s & 255); out.setUint8(o + 1, (s >> 8) & 255); out.setUint8(o + 2, (s >> 16) & 255); o += 3;
+    } else { out.setInt16(o, v < 0 ? v * 0x8000 : v * 0x7fff, true); o += 2; }
   }
   return out.buffer;
 };

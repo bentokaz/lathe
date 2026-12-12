@@ -830,3 +830,40 @@ body.snd-open .lib-list button.cur { border-color: var(--ink); box-shadow: inset
   #transport { padding: 0 6px; }
   #songkey #sk-scale { max-width: 82px; }
 }
+
+/* make an instrument from your own sound */
+#maker { width: min(560px, 94vw); }
+.mk-how { margin: 0 0 14px 18px; font-size: 13.5px; font-weight: 300; line-height: 1.5; }
+.mk-how b { font-weight: 700; }
+.mk-rec { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
+.mk-big { font-size: 15px; padding: 10px 18px; border: 2px solid var(--ink); }
+.mk-big.on { background: var(--sig); border-color: var(--sig); color: var(--on-sig); }
+.mk-level { flex: 1; min-width: 80px; height: 8px; border: 1px solid var(--ink); border-radius: 4px; overflow: hidden; }
+.mk-level i { display: block; height: 100%; width: 0; background: var(--sig); transition: width .05s; }
+.mk-time { font: 12px var(--m); min-width: 40px; }
+#maker h3 { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; margin: 4px 0 6px; }
+.mk-list { list-style: none; margin: 0 0 14px; padding: 0; border-top: 1px solid var(--rule); }
+.mk-list li { display: flex; align-items: center; gap: 10px; padding: 6px 2px; border-bottom: 1px solid var(--rule); }
+.mk-list b { min-width: 52px; font-size: 16px; }
+.mk-list span { flex: 1; font-size: 12.5px; color: var(--ink-4); }
+.mk-none { font-size: 13px; color: var(--dim); margin: 0 0 14px; }
+.mk-name { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.mk-name input { flex: 1; font-size: 15px; padding: 6px 8px; }
+.mk-chk { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; margin-bottom: 4px; }
+.lib-make { border: 2px solid var(--ink); padding: 8px 14px; font-size: 13px; }
+body:not(.snd-open) .lib-make { display: none; }
+
+/* export for a game */
+#game { width: min(620px, 94vw); }
+.ge-row { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 13.5px; }
+.ge-row > span { font-size: 10.5px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+.ge-top { align-items: start; }
+.ge-top > span { padding-top: 6px; }
+.ge-row input:not([type]), .ge-row textarea, .ge-row select { font-size: 14px; padding: 6px 8px; width: 100%; font-family: inherit; }
+.ge-chk { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 5px; }
+.ge-chk input[type="number"] { width: 58px; padding: 3px 5px; font-size: 13.5px; }
+.ge-on { color: var(--ink-4); }
+.ge-small { font-size: 12px; color: var(--ink-4); margin: 4px 0 10px; }
+.ge-prog { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 12.5px; }
+.ge-prog div { flex: 0 0 180px; height: 8px; border: 1px solid var(--ink); border-radius: 4px; overflow: hidden; }
+.ge-prog i { display: block; height: 100%; width: 0; background: var(--sig); }
