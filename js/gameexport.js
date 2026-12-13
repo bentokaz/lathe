@@ -110,6 +110,7 @@ L.gameExport = (() => {
     const s = settings(), list = stems(), folderPick = !!window.showDirectoryPicker;
     dlg.innerHTML = `<div class="sg-head"><h2>Export for a game</h2><button class="ib" data-a="close" aria-label="Close">×</button></div>
       <p class="fb-how">Makes one folder with everything a game needs: the mix, a stem for each track, a MIDI file and a Notes.txt. ${folderPick ? 'You choose where the folder goes, for example your game\'s Music folder.' : 'It downloads as a ZIP; unzip it into your game\'s Music folder.'}</p>
+      ${L.contour.usedOn().length ? `<p class="fb-how ge-ct">Contour is on for ${esc(L.contour.usedOn().map(t => t.name).join(', '))}: its shaping is in the mix and the stems, its volume changes are in the MIDI velocities, and Notes.txt says it was used.</p>` : ''}
       <label class="ge-row"><span>Folder name</span><input data-k="folder" value="${esc(s.folder)}" spellcheck="false"></label>
       <label class="ge-row ge-top"><span>Where it plays</span><textarea data-k="where" rows="2" placeholder="For example: forest region, at night, once the land is healed. Or an event, like the finale">${esc(s.where)}</textarea></label>
       <div class="ge-row"><span>Loop</span><label class="ge-chk"><input type="checkbox" data-k="loop"${s.loop ? ' checked' : ''}> It loops, from bar <input type="number" data-k="a" min="1" max="${bars()}" value="${s.a}"> to the end of bar <input type="number" data-k="b" min="1" max="${bars() + 8}" value="${s.b}"></label></div>
