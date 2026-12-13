@@ -430,6 +430,9 @@ L.engine = (() => {
   // its track (which then adds the track's automation and fader, levels 2 and 1). They let go when the note is over.
   function noteChain(g, dest, A, until) {
     let head = dest; const made = [];
+    // Contour's volume is a true gain on the note, so it is the same number of dB on every instrument (velocity alone
+    // barely moves some, like the sampled drums)
+    if (A.v && Math.abs(A.v - 1) > 0.005) { const v = g.ctx.createGain(); v.gain.value = A.v; v.connect(head); head = v; made.push(v); }
     if (A.pan) { const p = g.ctx.createStereoPanner(); p.pan.value = A.pan; p.connect(head); head = p; made.push(p); }
     if (A.muf > 0.005) { const f = g.ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.5; f.frequency.value = MUF(A.muf); f.connect(head); head = f; made.push(f); }
     if (head === dest) return dest;
@@ -455,7 +458,7 @@ L.engine = (() => {
             const rel = r * cl + nt.s, s = c.start + rel;
             if (nt.s >= cl || rel >= c.len || s < a || s >= b) continue;
             const A = L.contour ? L.contour.of(t, nt, g) : (!t.auraOff && nt.a), off = b2t(s + Math.min(nt.l, cl - nt.s, c.len - rel));
-            const time = Math.max(0, b2t(s) + (st && st.get(nt) || 0) + (A && A.t || 0)), vel = A && A.v ? Math.min(1.3, nt.v * A.v) : nt.v;
+            const time = Math.max(0, b2t(s) + (st && st.get(nt) || 0) + (A && A.t || 0)), vel = nt.v;
             const dest = A ? noteChain(g, n.in, A, off + 2) : n.in;
             if (t.type === 'drums') drumHit(g, dest, t.inst, lane(nt.p), vel, time);
             else voice(g, dest, t.inst, nt.p, vel, time).release(Math.max(time + 0.01, off + (A && A.t || 0)));

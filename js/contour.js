@@ -69,7 +69,8 @@ L.contour = (() => {
       }
       db += noise(seed) * 0.6;
       const a = n.a ? { ...n.a } : {};
-      if (opts.v) a.v = +(10 ** (db * A('v') / 20)).toFixed(3); else delete a.v;
+      // the rules above are in the scale of a gentle player; Contour plays it out about twice as wide, up to 9 dB either way
+      if (opts.v) a.v = +(10 ** (clamp(db * 2.2 * A('v'), -9, 9) / 20)).toFixed(3); else delete a.v;
       if (opts.pan && !drums) {
         const ch = group.get(Math.round(n.s * 50)), wide = ch.length > 1 ? 1.25 : 1;
         a.pan = +clamp(((n.p - centre) / 24 * 0.45 * wide + noise(seed + 'p') * 0.04) * A('pan'), -0.6, 0.6).toFixed(3);
@@ -88,7 +89,7 @@ L.contour = (() => {
     return notes.length;
   }
   // how much Contour changed a note, 0..1
-  const change = a => !a ? 0 : clamp((a.v ? Math.abs(20 * Math.log10(a.v)) / 3 : 0) * 0.6 + (a.pan ? Math.abs(a.pan) / 0.5 : 0) * 0.2 + (a.muf ? a.muf / 0.3 : 0) * 0.15 + (a.t ? Math.abs(a.t) / 0.02 : 0) * 0.15, 0, 1);
+  const change = a => !a ? 0 : clamp((a.v ? Math.abs(20 * Math.log10(a.v)) / 6 : 0) * 0.6 + (a.pan ? Math.abs(a.pan) / 0.5 : 0) * 0.2 + (a.muf ? a.muf / 0.3 : 0) * 0.15 + (a.t ? Math.abs(a.t) / 0.02 : 0) * 0.15, 0, 1);
 
   // ---------- state ----------
   const S = { scope: 'clips', only: false, bypass: false, hold: false, live: true, visible: false, preview: new Map(), drawn: new Set() };
@@ -274,7 +275,7 @@ L.contour = (() => {
     for (let k = 0; k < pts.length; k += step) {
       const n = pts[k], len = Math.min(n.l, 2), y0 = (hi - pitchOf(n)) / (hi - lo);
       const cx = (n.b + len * 0.35 - t0) / tl * (COLS - 1), cy = y0 * (ROWS - 1);
-      const gain = P.v && n.a && n.a.v ? n.a.v ** 1.6 : 1, amp = n.v * gain * step, rx = clamp(len / tl * (COLS - 1) * 0.6, 1, 5), ry = 1.4 * spread;
+      const gain = P.v && n.a && n.a.v ? n.a.v ** 0.9 : 1, amp = n.v * gain * step, rx = clamp(len / tl * (COLS - 1) * 0.6, 1, 5), ry = 1.4 * spread;
       for (let j = Math.max(0, Math.floor(cy - ry * 2.5)); j <= Math.min(ROWS - 1, Math.ceil(cy + ry * 2.5)); j++)
         for (let i = Math.max(0, Math.floor(cx - rx * 2.5)); i <= Math.min(COLS - 1, Math.ceil(cx + rx * 2.5)); i++)
           bump[j * COLS + i] += amp * Math.exp(-((i - cx) ** 2) / (2 * rx * rx) - ((j - cy) ** 2) / (2 * ry * ry));
@@ -457,7 +458,7 @@ L.contour = (() => {
     const P = prefs(), list = pts.slice().sort((a, b) => a.b - b.b);
     const t0 = list.length ? list[0].b : 0, t1 = list.length ? Math.max(t0 + 0.25, list[list.length - 1].b) : 1;
     const ink = getComputedStyle(host).getPropertyValue('--ink').trim() || '#000';
-    const VAL = { v: a => a.v ? 20 * Math.log10(a.v) / 4 : 0, pan: a => (a.pan || 0) / 0.6, muf: a => 1 - (a.muf || 0) / 0.35 * 2, t: a => -(a.t || 0) / 0.025 };
+    const VAL = { v: a => a.v ? 20 * Math.log10(a.v) / 9 : 0, pan: a => (a.pan || 0) / 0.6, muf: a => 1 - (a.muf || 0) / 0.35 * 2, t: a => -(a.t || 0) / 0.025 };
     qa('.ct-mini').forEach(cv => {
       const dpr = Math.min(2, devicePixelRatio || 1), w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
       if (!w || !h) return;

@@ -150,7 +150,7 @@ L.arr = (() => {
     if (!ns.length) return;
     const lo = Math.min(...ns.map(n => n.p)), hi = Math.max(...ns.map(n => n.p)), span = Math.max(6, hi - lo + 1);
     x.fillStyle = '#1c1b19';
-    const lvl = n => { const a = L.contour ? L.contour.of(r.track, n) : null; return a && a.v ? clamp(0.62 + 0.38 * (20 * Math.log10(a.v)) / 4, 0.25, 1) : 1; };
+    const lvl = n => { const a = L.contour ? L.contour.of(r.track, n) : null; return a && a.v ? clamp(0.62 + 0.38 * (20 * Math.log10(a.v)) / 7, 0.2, 1) : 1; };
     for (let s = 0; s < c.len - 1e-9; s += cl) for (const n of ns) {
       if (s + n.s >= c.len) continue;
       x.globalAlpha = lvl(n);
