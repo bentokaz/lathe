@@ -964,7 +964,8 @@ body:not(.snd-open) .lib-make { display: none; }
 .toast-act { margin-left: 6px; padding: 1px 8px; vertical-align: baseline; }
 
 /* the clips: a still signal line on shaped clips; the targets pulse when the preview changes; Apply sends a playhead across */
-.clip.contoured { background: linear-gradient(var(--sig), var(--sig)) 0 100% / 100% 2px no-repeat, var(--c); }
+.clip.contoured { background-image: linear-gradient(var(--sig), var(--sig)); background-size: 100% 2px; background-position: 0 100%; background-repeat: no-repeat; } /* only the line: the clip keeps its own colour, and the selection colour */
+.clip.sel.contoured { background-image: linear-gradient(var(--ink), var(--ink)); }
 .clip.ct-target { outline: 2px solid var(--sig); outline-offset: -2px; }
 .clip.ct-pulse { animation: ct-pulse .4s ease-out; }
 @keyframes ct-pulse { from { box-shadow: inset 0 0 0 2px var(--sig); } to { box-shadow: inset 0 0 0 2px transparent; } }
