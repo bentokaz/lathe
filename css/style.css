@@ -961,11 +961,6 @@ body:not(.snd-open) .lib-make { display: none; }
 #contour:not(.ct-playing) .ct-meter { display: none; }
 #contour.ct-playing .ct-rest { display: none; }
 
-/* the toolbar button opens the tab */
-#b-contour { display: inline-flex; align-items: center; gap: 5px; height: 22px; }
-#b-contour svg { width: 16px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; }
-#b-contour .ct-dot { width: 6px; height: 6px; border-radius: 50%; border: 1px solid currentColor; }
-#b-contour.has .ct-dot { background: var(--sig); border-color: var(--sig); }
 .toast-act { margin-left: 6px; padding: 1px 8px; vertical-align: baseline; }
 
 /* the clips: a still signal line on shaped clips; the targets pulse when the preview changes; Apply sends a playhead across */

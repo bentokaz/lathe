@@ -519,10 +519,7 @@ L.contour = (() => {
   });
   new MutationObserver(() => { tok = null; if (S.visible) { draw(); minis(); } }).observe(document.documentElement, { attributes: true });
 
-  const btn = $('#b-contour');
-  btn.onclick = () => L.showTab('contour');
   const has = c => !!(c.notes && c.notes.some(n => n.a));
-  L.on('change', () => { btn.classList.toggle('has', !!(p() && p().tracks.some(t => !t.auraOff && t.clips.some(has)))); });
 
   // what the engine and the clips ask: the change Contour makes to one note, or null.
   // An export (an offline render) always uses what is saved, never the preview.
