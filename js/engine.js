@@ -426,6 +426,18 @@ L.engine = (() => {
     g.live.add(v);
   }
 
+  // Aura, level 3 of the mix: a note's own pan and tone go through a tiny panner and filter of its own, on the way into
+  // its track (which then adds the track's automation and fader, levels 2 and 1). They let go when the note is over.
+  function noteChain(g, dest, A, until) {
+    let head = dest; const made = [];
+    if (A.pan) { const p = g.ctx.createStereoPanner(); p.pan.value = A.pan; p.connect(head); head = p; made.push(p); }
+    if (A.muf > 0.005) { const f = g.ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.5; f.frequency.value = MUF(A.muf); f.connect(head); head = f; made.push(f); }
+    if (head === dest) return dest;
+    head._bend = dest._bend; Object.defineProperty(head, '_bendOn', { get: () => dest._bendOn });
+    if (!(g.ctx instanceof OfflineAudioContext)) setTimeout(() => free(...made), Math.max(0, until - g.ctx.currentTime + 6) * 1000);
+    return head;
+  }
+
   // Schedules everything that starts in beats [a, b).
   function scheduleRange(g, proj, a, b, b2t, limit) {
     const ducking = proj.tracks.some(x => x.fx.duck && x.fx.duck.on);
@@ -442,9 +454,11 @@ L.engine = (() => {
           for (const nt of c.notes) {
             const rel = r * cl + nt.s, s = c.start + rel;
             if (nt.s >= cl || rel >= c.len || s < a || s >= b) continue;
-            const time = b2t(s) + (st && st.get(nt) || 0);
-            if (t.type === 'drums') drumHit(g, n.in, t.inst, lane(nt.p), nt.v, time);
-            else voice(g, n.in, t.inst, nt.p, nt.v, time).release(b2t(s + Math.min(nt.l, cl - nt.s, c.len - rel)));
+            const A = !t.auraOff && nt.a, off = b2t(s + Math.min(nt.l, cl - nt.s, c.len - rel));
+            const time = Math.max(0, b2t(s) + (st && st.get(nt) || 0) + (A && A.t || 0)), vel = A && A.v ? Math.min(1.3, nt.v * A.v) : nt.v;
+            const dest = A ? noteChain(g, n.in, A, off + 2) : n.in;
+            if (t.type === 'drums') drumHit(g, dest, t.inst, lane(nt.p), vel, time);
+            else voice(g, dest, t.inst, nt.p, vel, time).release(Math.max(time + 0.01, off + (A && A.t || 0)));
             if (ducking && !t.mute) duckFrom(g, proj, t, nt, time);
           }
         }

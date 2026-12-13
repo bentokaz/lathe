@@ -70,7 +70,7 @@ L.ed = (() => {
       <div class="ed-scroll"><div class="ed-inner">
         <div class="ed-rul"><div class="ed-corner">${drums ? 'Kit' : 'Keys'}</div><div class="ed-rule"></div></div>
         <div class="ed-body"><div class="ed-keys">${keys}</div><div class="ed-grid"><div class="ed-out"></div><div class="ed-notes"></div><div class="ed-ph"></div><div class="ed-mq" hidden></div><div class="ed-ghost"></div><div class="ed-pop" hidden></div></div></div>
-        <div class="ed-vel"><div class="ed-vlab">Velocity</div><div class="ed-varea"></div></div>
+        <div class="ed-vel"><div class="ed-vlab"><select class="ed-vmode" title="What this lane shows: each note's velocity, or one of the changes Aura made to it">${LANES.map(([k, n]) => `<option value="${k}"${vmode() === k ? ' selected' : ''}>${n}</option>`).join('')}</select><small class="ed-vtip"></small></div><div class="ed-varea"><button class="ed-aoff" hidden></button></div></div>
       </div></div>`;
 
     // row shading
@@ -93,6 +93,33 @@ L.ed = (() => {
       sc.scrollTop = g.row(mid) * g.rh - sc.clientHeight / 2 + 40;
     }
     wire(sc, grid);
+  }
+
+  // ---------- the lane under the notes: velocity, or one of Aura's changes ----------
+  const LANES = [['vel', 'Velocity'], ['v', 'Aura volume'], ['pan', 'Aura pan'], ['muf', 'Aura tone'], ['t', 'Aura timing']];
+  const vmode = () => L.view.vmode || 'vel';
+  const AL = {
+    v: { y: a => 0.5 - 20 * Math.log10(a) / 18, val: y => +(10 ** ((0.5 - y) * 18 / 20)).toFixed(3), mid: true, tip: 'up louder, down softer' },
+    pan: { y: a => 0.5 - a / 2, val: y => +clamp((0.5 - y) * 2, -1, 1).toFixed(3), mid: true, tip: 'up right, down left' },
+    muf: { y: a => a / 0.5, val: y => +clamp(y * 0.5, 0, 0.5).toFixed(3), mid: false, tip: 'down darker' },
+    t: { y: a => 0.5 + a / 0.06, val: y => +clamp((y - 0.5) * 0.06, -0.03, 0.03).toFixed(4), mid: true, tip: 'up early, down late' },
+  };
+  function lane(c, e, S, t) {
+    const m = vmode(), area = host.querySelector('.ed-varea'), off = host.querySelector('.ed-aoff');
+    host.querySelector('.ed-vel').classList.toggle('au', m !== 'vel');
+    host.querySelector('.ed-vtip').textContent = m === 'vel' ? '' : AL[m].tip;
+    off.hidden = m === 'vel' || !c.notes.some(n => n.a);
+    off.textContent = t.auraOff ? 'Aura is off on this track: switch on' : 'Aura on · switch off';
+    off.classList.toggle('is-off', !!t.auraOff);
+    const bars = m === 'vel'
+      ? c.notes.map(n => `<i class="${S.has(n) ? 'sel' : ''}" style="left:${n.s * e}px;height:${n.v * 100}%"></i>`)
+      : c.notes.map(n => {
+        const A = AL[m], has = n.a && n.a[m] !== undefined, y = clamp(has ? A.y(n.a[m]) : A.mid ? 0.5 : 0, 0, 1);
+        const top = A.mid ? Math.min(y, 0.5) : 0, h = A.mid ? Math.abs(y - 0.5) : y;
+        return `<i class="ab${S.has(n) ? ' sel' : ''}${has ? '' : ' none'}" style="left:${n.s * e}px;top:${top * 100}%;height:${h * 100}%"><b style="top:${y > 0.5 || !A.mid ? 100 : 0}%"></b></i>`;
+      });
+    [...area.querySelectorAll('i')].forEach(x => x.remove());
+    area.insertAdjacentHTML('beforeend', bars.join(''));
   }
 
   function update() {
@@ -118,7 +145,7 @@ L.ed = (() => {
       const row = g.row(n.p); if (row < 0 || row >= g.rows) return '';
       return `<div class="note${S.has(n) ? ' sel' : ''}" data-i="${i}" style="left:${n.s * e}px;top:${row * g.rh}px;width:${Math.max(4, n.l * e - 1)}px;height:${g.rh - 1}px;--v:${0.4 + 0.6 * n.v}"><i class="n-l"></i><i></i></div>`;
     }).join('');
-    host.querySelector('.ed-varea').innerHTML = c.notes.map(n => `<i class="${S.has(n) ? 'sel' : ''}" style="left:${n.s * e}px;height:${n.v * 100}%"></i>`).join('');
+    lane(c, e, S, t);
   }
 
   function wire(sc, grid) {
@@ -245,14 +272,24 @@ L.ed = (() => {
       }, () => { if (moved) L.commit(); });
     });
 
+    host.querySelector('.ed-vmode').onchange = e => { L.view.vmode = e.target.value; e.target.blur(); update(); };
+    host.querySelector('.ed-aoff').onclick = () => { const t = ctx().track; t.auraOff = !t.auraOff; L.commit(); };
+    host.querySelector('.ed-varea').addEventListener('contextmenu', e => e.preventDefault());
     host.querySelector('.ed-varea').addEventListener('pointerdown', e => {
+      if (e.target.closest('.ed-aoff')) return;
       L.focus = 'ed';
-      const r = ctx(), c = r.clip, S = L.sel.notes, rect = e.currentTarget.getBoundingClientRect();
+      const r = ctx(), c = r.clip, S = L.sel.notes, rect = e.currentTarget.getBoundingClientRect(), m = vmode(), reset = e.button === 2;
       let ch = false;
       const set = ev => {
-        const x = (ev.clientX - rect.left) / L.view.eppb, v = clamp(1 - (ev.clientY - rect.top) / rect.height, 0.05, 1);
+        const x = (ev.clientX - rect.left) / L.view.eppb, y = clamp((ev.clientY - rect.top) / rect.height, 0, 1), v = clamp(1 - y, 0.05, 1);
         const near = c.notes.filter(n => Math.abs(n.s - x) * L.view.eppb < 7), pick = near.filter(n => S.has(n));
-        (pick.length ? pick : near).forEach(n => { n.v = v; ch = true; });
+        (pick.length ? pick : near).forEach(n => {
+          if (m === 'vel') n.v = v;
+          // right-click hands a note back: Aura forgets that change for it
+          else if (reset) { if (n.a) { delete n.a[m]; if (!Object.keys(n.a).length) delete n.a; } }
+          else { n.a = n.a || {}; n.a[m] = AL[m].val(y); r.track.auraOff = false; }
+          ch = true;
+        });
         if (near.length) update();
       };
       set(e); L.drag(e, (dx, dy, ev) => set(ev), () => { if (ch) L.commit(); });
