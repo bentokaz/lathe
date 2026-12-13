@@ -70,7 +70,7 @@ L.ed = (() => {
       <div class="ed-scroll"><div class="ed-inner">
         <div class="ed-rul"><div class="ed-corner">${drums ? 'Kit' : 'Keys'}</div><div class="ed-rule"></div></div>
         <div class="ed-body"><div class="ed-keys">${keys}</div><div class="ed-grid"><div class="ed-out"></div><div class="ed-notes"></div><div class="ed-ph"></div><div class="ed-mq" hidden></div><div class="ed-ghost"></div><div class="ed-pop" hidden></div></div></div>
-        <div class="ed-vel"><div class="ed-vlab"><select class="ed-vmode" title="What this lane shows: each note's velocity, or one of the changes Contour made to it">${LANES.map(([k, n]) => `<option value="${k}"${vmode() === k ? ' selected' : ''}>${n}</option>`).join('')}</select><small class="ed-vtip"></small></div><div class="ed-varea"><button class="ed-aoff" hidden></button></div></div>
+        <div class="ed-vel"><div class="ed-vlab"><select class="ed-vmode" title="What this lane shows: each note's velocity, or one of the changes Contour made to it"><option value="vel"${vmode() === 'vel' ? ' selected' : ''}>Velocity</option><optgroup label="Contour">${LANES.slice(1).map(([k, n]) => `<option value="${k}"${vmode() === k ? ' selected' : ''}>${n.replace('Contour ', '').replace(/^./, ch => ch.toUpperCase())}</option>`).join('')}</optgroup></select><small class="ed-vtip"></small></div><div class="ed-varea"><button class="ed-aoff" hidden></button></div></div>
       </div></div>`;
 
     // row shading
@@ -107,9 +107,11 @@ L.ed = (() => {
   function lane(c, e, S, t) {
     const m = vmode(), area = host.querySelector('.ed-varea'), off = host.querySelector('.ed-aoff');
     host.querySelector('.ed-vel').classList.toggle('au', m !== 'vel');
-    host.querySelector('.ed-vtip').textContent = m === 'vel' ? '' : AL[m].tip;
+    host.querySelector('.ed-vtip').textContent = m === 'vel' ? '' : 'Contour · ' + AL[m].tip;
     off.hidden = m === 'vel' || !c.notes.some(n => n.a);
-    off.textContent = t.auraOff ? 'Contour is off on this track: switch on' : 'Contour on · switch off';
+    off.textContent = t.auraOff ? 'Contour: Off' : 'Contour: On';
+    off.title = t.auraOff ? 'Contour is switched off on this track. Click to switch it on' : 'Click to switch Contour off on this track (its changes are kept)';
+    off.setAttribute('aria-pressed', String(!t.auraOff));
     off.classList.toggle('is-off', !!t.auraOff);
     const bars = m === 'vel'
       ? c.notes.map(n => `<i class="${S.has(n) ? 'sel' : ''}" style="left:${n.s * e}px;height:${n.v * 100}%"></i>`)

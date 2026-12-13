@@ -150,8 +150,10 @@ L.arr = (() => {
     if (!ns.length) return;
     const lo = Math.min(...ns.map(n => n.p)), hi = Math.max(...ns.map(n => n.p)), span = Math.max(6, hi - lo + 1);
     x.fillStyle = '#1c1b19';
+    const lvl = n => { const a = L.contour ? L.contour.of(r.track, n) : null; return a && a.v ? clamp(0.62 + 0.38 * (20 * Math.log10(a.v)) / 4, 0.25, 1) : 1; };
     for (let s = 0; s < c.len - 1e-9; s += cl) for (const n of ns) {
       if (s + n.s >= c.len) continue;
+      x.globalAlpha = lvl(n);
       x.fillRect((s + n.s) * k, 2 + (hi - n.p) / span * 34, Math.max(2, Math.min(n.l, cl - n.s, c.len - s - n.s) * k - 1), Math.max(2, 34 / span - 1));
     }
   }
@@ -493,5 +495,6 @@ L.arr = (() => {
     }
   }
 
-  return { render, tick, addTrack, delTrack, dupTrack, all: ops.all, unroll, ...ops };
+  const redraw = ids => { for (const id of ids) { const el = rows.querySelector(`.clip[data-clip="${id}"]`); if (el) drawClip(el); } };
+  return { redraw, render, tick, addTrack, delTrack, dupTrack, all: ops.all, unroll, ...ops };
 })();

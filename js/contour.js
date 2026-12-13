@@ -2,11 +2,12 @@
 // Contour: the smart mix. It shapes every note the way a real player would.
 // The mix has three levels, each on top of the one before:
 //   1. the track's volume (its fader), 2. your own automation lines, 3. Contour, note by note.
-// Contour is off until you apply it. Each shaped note keeps its changes as n.a = { v: volume multiplier,
-// pan: -1..1, muf: 0..1 (how muffled), t: seconds early or late }. They can be dragged in the Editor's lane, and a track's
-// Contour can be switched off (t.auraOff) without losing it.
-// The panel shows the music as a landscape: pitch runs left to right, time top to bottom, loudness is height.
-// Nothing in it moves on its own: only playback (ripples, the playhead) and your changes move the terrain.
+// Applied changes live on each note as n.a = { v: volume multiplier, pan: -1..1, muf: 0..1 (how muffled), t: seconds
+// early or late }, editable in the Editor's lane; a track's Contour can be switched off (t.auraOff) without losing it.
+// Contour is a tab in the bottom panel, so the timeline stays in view. While the tab is open you hear and see a preview
+// (playback and the clips use it) that is kept apart from the notes, so nothing is saved until you press Apply.
+// The field shows the music as a landscape: time runs left to right with the bars marked, pitch bottom to top,
+// loudness is height. It moves only when you change something or the song plays.
 L.contour = (() => {
   const { $, esc, clamp } = L;
   const KINDS = [
@@ -17,20 +18,17 @@ L.contour = (() => {
   ];
   const DEF = () => ({ v: true, pan: true, muf: true, t: false, amount: 0.6, amt: { v: 1, pan: 1, muf: 1, t: 1 } });
   const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  // a steady "random" number for each note, so applying twice gives the same result
   const noise = (seed) => { let h = 2166136261; for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619); return ((h >>> 0) / 4294967296) * 2 - 1; };
   const median = a => { const s = a.slice().sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 60; };
 
-  // ---------- the rules ----------
-  function shape(t, c, opts, keep) {
+  // ---------- the rules: work out each note's changes into out (note -> changes, or null for none) ----------
+  function shape(t, c, opts, keep, out) {
     const drums = t.type === 'drums', A = k => opts.amount * ((opts.amt && opts.amt[k]) ?? 1);
     const notes = c.notes.filter(n => keep(c.start + n.s)).sort((a, b) => a.s - b.s || a.p - b.p);
     if (!notes.length) return 0;
     const centre = median(t.clips.flatMap(k => (k.notes || []).map(n => n.p)));
     const group = new Map();
     for (const n of notes) { const k = Math.round(n.s * 50); if (!group.has(k)) group.set(k, []); group.get(k).push(n); }
-    // phrases: runs of notes with less than a beat of rest between them; each builds towards its highest note
     const phrases = []; let cur = [], end = -Infinity;
     for (const n of notes) { if (n.s - end >= 1 && cur.length) { phrases.push(cur); cur = []; } cur.push(n); end = Math.max(end, n.s + n.l); }
     if (cur.length) phrases.push(cur);
@@ -80,14 +78,14 @@ L.contour = (() => {
         s += noise(seed + 't') * 0.004;
         a.t = +clamp(s * A('t'), -0.025, 0.03).toFixed(4);
       } else delete a.t;
-      if (Object.keys(a).length) n.a = a; else delete n.a;
+      out.set(n, Object.keys(a).length ? a : null);
       prev = n;
     });
     return notes.length;
   }
 
   // ---------- state ----------
-  const S = { scope: 'clips', only: false, bypass: false, hold: false, live: true, dirty: true, snap: null, offs: null, hover: false };
+  const S = { scope: 'clips', only: false, bypass: false, hold: false, live: true, visible: false, preview: new Map(), drawn: new Set() };
   const p = () => L.project;
   const selTrack = () => S.scope === 'clips' ? (L.selClips()[0] || {}).track : S.scope === 'track' ? L.trackById(L.sel.track) : null;
   function prefs() {
@@ -107,151 +105,151 @@ L.contour = (() => {
     const count = pairs.reduce((s, [, c]) => s + (c.notes || []).filter(n => keep(c.start + n.s)).length, 0);
     return { pairs, keep, count };
   }
-  // the panel previews live: notes are shaped while you choose, and put back if you close without applying
-  function snapshot() {
-    S.snap = new Map(); S.offs = new Map();
-    for (const t of p().tracks) { S.offs.set(t, t.auraOff); for (const c of t.clips) for (const n of c.notes || []) S.snap.set(n, n.a ? { ...n.a } : null); }
+  const saved = (t, n) => (!t.auraOff && n.a) || null;
+  const same = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);
+  // what Apply would do, kept apart from the notes
+  function compute() {
+    S.preview = new Map();
+    if (!S.visible || !S.live || !p()) return;
+    const P = prefs(); if (!kindsOn(P)) return;
+    const { pairs, keep } = targets();
+    for (const [t, c] of pairs) shape(t, c, P, keep, S.preview);
   }
-  function restore() {
-    if (!S.snap) return;
-    for (const [n, a] of S.snap) { if (a) n.a = { ...a }; else delete n.a; }
-    for (const [t, o] of S.offs) t.auraOff = o;
+  // true when the preview differs from what is saved
+  function pending() {
+    for (const [t, c] of targets().pairs) for (const n of c.notes || []) if (S.preview.has(n) && !same(S.preview.get(n), saved(t, n))) return true;
+    return false;
   }
-  function preview() {
-    restore();
-    const P = prefs(), { pairs, keep } = targets();
-    if (S.live && kindsOn(P)) for (const [t, c] of pairs) { shape(t, c, P, keep); t.auraOff = false; }
-    terrain(); minis(); sync(); kick();
-  }
-  const changed = () => { S.live = true; S.dirty = true; hideCount(); preview(); };
 
-  // ---------- the panel ----------
-  const dlg = document.createElement('dialog');
-  dlg.id = 'contour'; dlg.setAttribute('aria-label', 'Contour');
-  dlg.innerHTML = `
-    <header class="ct-head">
-      <div class="ct-title"><h2>Contour</h2><p>Shapes each note the way a player would</p></div>
-      <button class="ct-play" data-a="play" aria-label="Play"><span>▶</span></button>
-      <div class="ct-ab" role="group" aria-label="Compare with the original (hold Space)" title="Compare: hold Space to hear the original">
-        <button data-a="a" aria-pressed="true">A <span>Contoured</span></button><button data-a="b" aria-pressed="false">B <span>Original</span></button>
-      </div>
-      <button class="ct-x" data-a="close" aria-label="Close">×</button>
-    </header>
-    <div class="ct-field">
-      <canvas role="img" aria-label="The notes as a landscape: pitch left to right, time top to bottom, loudness as height"></canvas>
-      <div class="ct-ax"><span>Low</span><span>Pitch</span><span>High</span></div>
-      <div class="ct-empty" hidden></div>
-      <div class="ct-count" hidden aria-live="polite"><b></b><span>notes shaped</span></div>
-    </div>
-    <div class="ct-strip">
-      <div class="ct-stack" title="The three levels of the mix: each sits on top of the one before">
-        ${['Track volume', 'Automation', 'Contour'].map((n, i) => `<div class="ct-layer${i === 2 ? ' me' : ''}"><i><b></b></i><span>${n}</span></div>`).join('')}
-      </div>
-      <div class="ct-meters" title="Level and stereo width of the whole mix, while it plays">
-        <div class="ct-meter"><span>Level</span><i><b></b></i></div>
-        <div class="ct-meter"><span>Width</span><i><b></b></i></div>
-      </div>
-    </div>
-    <div class="ct-rows">${KINDS.map(K => `
-      <div class="ct-row" title="${esc(K.tip)}">
-        <button class="ct-led" data-k="${K.k}" role="switch" aria-checked="false" aria-label="${K.name}"><i></i><span>Off</span></button>
-        <b>${K.name}</b><span class="ct-hint">${K.hint}</span><canvas class="ct-mini" data-m="${K.k}" width="192" height="44" aria-hidden="true"></canvas>
-      </div>`).join('')}
-    </div>
-    <div class="ct-str">
-      <label for="ct-amt">Strength</label>
-      <output class="ct-big" for="ct-amt"><span>60</span>%</output>
-      <input type="range" id="ct-amt" min="0" max="100" step="1" list="ct-ticks" title="Double-click to reset to 60%">
-      <datalist id="ct-ticks"><option value="0"></option><option value="25"></option><option value="50"></option><option value="75"></option><option value="100"></option></datalist>
-    </div>
-    <details class="ct-adv"><summary>Amount per shape</summary>
-      <div class="ct-advs">${KINDS.map(K => `<label>${K.name}<input type="range" min="0" max="150" step="5" data-amt="${K.k}"><output></output></label>`).join('')}</div>
-    </details>
-    <div class="ct-target">
-      <span class="ct-lbl" id="ct-to">Apply to</span>
-      <div class="ct-seg" role="radiogroup" aria-labelledby="ct-to">
+  // ---------- the tab ----------
+  const host = $('#contour');
+  host.innerHTML = `
+    <div class="ct-bar">
+      <h2>Contour</h2>
+      <span class="ct-tag" aria-live="polite"></span>
+      <span class="ct-seg ct-ab" role="group" aria-label="Compare with the original" title="Compare with the original. With the Contour tab focused, hold Space to hear the original">
+        <button data-a="a" aria-pressed="true">A · Contour</button><button data-a="b" aria-pressed="false">B · Original</button>
+      </span>
+      <button class="ct-play" data-a="play" aria-label="Play">${L.icon('play')}<span>Play</span></button>
+      <span class="ct-gap"></span>
+      <span class="lbl" id="ct-to">Apply to</span>
+      <span class="ct-seg" role="radiogroup" aria-labelledby="ct-to">
         <button role="radio" data-s="clips">Clip</button><button role="radio" data-s="track">Track</button><button role="radio" data-s="all">All tracks</button>
-      </div>
-      <label class="ct-only"><input type="checkbox"> <span></span></label>
-      <span class="ct-loophint">Set the loop markers to shape just one section</span>
-    </div>
-    <footer class="ct-foot">
-      <button class="ct-link" data-a="remove">Remove contour…</button>
+      </span>
+      <label class="ct-only"><input type="checkbox"><span></span></label>
+      <button class="ct-link" data-a="remove">Remove…</button>
       <button class="ct-link" data-a="undo" hidden>Undo</button>
       <button class="ct-go" data-a="go">Contour this clip</button>
-    </footer>`;
-  document.body.append(dlg);
-  const q = s => dlg.querySelector(s), qa = s => [...dlg.querySelectorAll(s)];
+    </div>
+    <div class="ct-field">
+      <canvas role="img" aria-label="The notes as a landscape: time left to right, pitch bottom to top, loudness as height"></canvas>
+      <div class="ct-empty" hidden></div>
+      <div class="ct-count" hidden><b></b><span>notes shaped</span></div>
+    </div>
+    <div class="ct-side">
+      ${KINDS.map(K => `
+      <div class="ct-row" title="${esc(K.tip)}">
+        <button class="ct-sw" data-k="${K.k}" role="switch" aria-checked="false" aria-label="${K.name}"><i class="ct-led"></i><span class="ct-trk"><b></b></span></button>
+        <div class="ct-name"><b>${K.name}</b><small>${K.hint}</small></div>
+        <canvas class="ct-mini" data-m="${K.k}" aria-hidden="true"></canvas>
+      </div>`).join('')}
+      <div class="ct-str">
+        <label class="lbl" for="ct-amt">Strength</label>
+        <output class="ct-big" for="ct-amt"><span>60</span>%</output>
+        <input type="range" id="ct-amt" min="0" max="100" step="1" title="Double-click to reset to 60%">
+      </div>
+      <details class="ct-adv"><summary class="lbl">Amount per shape</summary>
+        <div class="ct-advs">${KINDS.map(K => `<label><span>${K.name}</span><input type="range" min="0" max="150" step="5" data-amt="${K.k}"><output></output></label>`).join('')}</div>
+      </details>
+      <div class="ct-levels" title="The three levels of the mix, each on top of the one before">
+        ${['Track volume', 'Automation', 'Contour'].map((n, i) => `<div class="ct-layer${i === 2 ? ' me' : ''}"><span>${n}</span><i><b></b></i></div>`).join('')}
+      </div>
+      <div class="ct-meters">
+        <div class="ct-meter"><span>Level</span><i><b></b></i></div>
+        <div class="ct-meter"><span>Width</span><i><b></b></i></div>
+        <p class="ct-rest">Level and stereo width show while the song plays</p>
+      </div>
+    </div>`;
+  const q = s => host.querySelector(s), qa = s => [...host.querySelectorAll(s)];
   const field = q('.ct-field canvas'), fx = field.getContext('2d');
 
-  function goLabel(count) {
-    if (!S.dirty) return 'Applied';
+  function goLabel() {
     if (S.scope === 'clips') { const n = L.selClips().length; return n > 1 ? `Contour ${n} clips` : 'Contour this clip'; }
     if (S.scope === 'track') { const t = L.trackById(L.sel.track); return `Contour ${t ? t.name : 'this track'}`; }
     return 'Contour all tracks';
   }
   function sync() {
+    if (!p()) return;
     const P = prefs(), T = targets(), clips = L.selClips().filter(r => r.track.type !== 'audio'), t = L.trackById(L.sel.track);
-    // target
     const ok = { clips: clips.length > 0, track: !!t && t.type !== 'audio', all: true };
-    qa('.ct-seg button').forEach(b => {
-      const s = b.dataset.s; b.setAttribute('aria-checked', String(S.scope === s)); b.disabled = !ok[s];
+    qa('[data-s]').forEach(b => {
+      const s = b.dataset.s; b.classList.toggle('on', S.scope === s); b.setAttribute('aria-checked', String(S.scope === s)); b.disabled = !ok[s];
       b.title = s === 'clips' && !ok.clips ? 'Select a clip on the timeline first' : s === 'track' && !ok.track ? (t ? 'Audio tracks have no notes to shape' : 'Select a track first') : '';
     });
-    const lp = p().loop;
-    q('.ct-only').hidden = !lp.on; q('.ct-loophint').hidden = lp.on;
-    if (lp.on) { const a = Math.floor(lp.start / 4) + 1, b = Math.max(a, Math.ceil(lp.end / 4)); q('.ct-only span').textContent = a === b ? `Only bar ${a} (the loop)` : `Only bars ${a}–${b} (the loop)`; q('.ct-only input').checked = S.only; }
-    // shapes
-    qa('.ct-led').forEach(b => { const on = !!P[b.dataset.k]; b.setAttribute('aria-checked', String(on)); b.querySelector('span').textContent = on ? 'On' : 'Off'; b.closest('.ct-row').classList.toggle('on', on); });
+    const lp = p().loop, only = q('.ct-only');
+    only.hidden = !lp.on;
+    if (lp.on) { const a = Math.floor(lp.start / 4) + 1, b = Math.max(a, Math.ceil(lp.end / 4)); only.querySelector('span').textContent = a === b ? `Only bar ${a}` : `Only bars ${a}–${b}`; only.title = 'Only the section between the loop markers'; only.querySelector('input').checked = S.only; }
+    qa('.ct-sw').forEach(b => { const on = !!P[b.dataset.k]; b.setAttribute('aria-checked', String(on)); b.closest('.ct-row').classList.toggle('on', on); });
     const pct = Math.round(P.amount * 100);
-    q('#ct-amt').value = pct; q('#ct-amt').style.setProperty('--v', pct + '%'); q('.ct-big span').textContent = pct;
+    q('#ct-amt').value = pct; q('.ct-big span').textContent = pct;
     qa('[data-amt]').forEach(r => { const v = Math.round((P.amt[r.dataset.amt] ?? 1) * 100); r.value = v; r.nextElementSibling.textContent = v + '%'; r.disabled = !P[r.dataset.amt]; });
-    // layer stack
     const tracks = [...new Set(T.pairs.map(([x]) => x))], avg = tracks.length ? tracks.reduce((s, x) => s + x.vol, 0) / tracks.length : 0;
     const autoF = tracks.length ? tracks.filter(x => x.auto && Object.values(x.auto).some(a => Array.isArray(a) && a.length)).length / tracks.length : 0;
     const lv = [clamp(avg, 0, 1), autoF, S.bypass || !kindsOn(P) || !S.live ? 0 : P.amount];
-    qa('.ct-layer').forEach((el, i) => { el.querySelector('b').style.height = Math.round(lv[i] * 100) + '%'; el.classList.toggle('none', !lv[i]); });
-    // A/B
-    q('[data-a="a"]').setAttribute('aria-pressed', String(!S.bypass)); q('[data-a="b"]').setAttribute('aria-pressed', String(S.bypass));
-    dlg.classList.toggle('bypass', S.bypass);
-    // empty state and actions
+    qa('.ct-layer b').forEach((b, i) => { b.style.width = Math.round(lv[i] * 100) + '%'; });
+    q('[data-a="a"]').classList.toggle('on', !S.bypass); q('[data-a="a"]').setAttribute('aria-pressed', String(!S.bypass));
+    q('[data-a="b"]').classList.toggle('on', S.bypass); q('[data-a="b"]').setAttribute('aria-pressed', String(S.bypass));
     const empty = q('.ct-empty');
     empty.hidden = T.count > 0;
-    empty.textContent = S.scope === 'clips' && !clips.length ? 'Select a clip on the timeline, or choose Track or All tracks.' : S.only ? 'No notes inside the loop. Move the loop markers over a section with notes.' : 'Nothing to shape here yet: these clips have no notes.';
+    empty.textContent = S.scope === 'clips' && !clips.length ? 'Select a clip on the timeline, or choose Track or All tracks' : S.only ? 'No notes inside the loop: move the loop markers over a section with notes' : 'Nothing to shape here: these clips have no notes';
+    const diff = T.count > 0 && kindsOn(P) && S.live && pending();
     const go = q('[data-a="go"]');
-    go.textContent = goLabel(T.count); go.disabled = !T.count || !kindsOn(P) || !S.dirty;
+    go.textContent = diff || !T.count ? goLabel() : 'Applied';
+    go.disabled = !diff;
     go.title = !kindsOn(P) ? 'Turn on at least one shape' : '';
-    q('[data-a="remove"]').disabled = !T.pairs.some(([x, c]) => (c.notes || []).some(n => S.snap && S.snap.get(n)));
-    q('.ct-play span').textContent = L.engine.playing ? '■' : '▶';
-    q('.ct-play').setAttribute('aria-label', L.engine.playing ? 'Stop' : 'Play');
+    q('.ct-tag').textContent = S.bypass ? 'Playing the original' : diff ? 'Preview: not kept until you apply it' : '';
+    q('[data-a="remove"]').disabled = !T.pairs.some(([, c]) => (c.notes || []).some(n => T.keep(c.start + n.s) && n.a));
+    const pl = L.engine.playing; q('.ct-play span').textContent = pl ? 'Stop' : 'Play'; q('.ct-play').classList.toggle('on', pl);
   }
+  // the clips on the timeline show the preview: note brightness follows each note's level
+  function redrawClips(pulse) {
+    const ids = new Set(S.visible ? targets().pairs.map(([, c]) => c.id) : []);
+    const all = new Set([...ids, ...S.drawn]); S.drawn = ids;
+    if (L.arr.redraw) L.arr.redraw([...all]);
+    if (pulse && !reduced()) for (const id of ids) { const el = document.querySelector(`.clip[data-clip="${id}"]`); if (el) { el.classList.remove('ct-pulse'); void el.offsetWidth; el.classList.add('ct-pulse'); } }
+  }
+  function refresh(pulse) {
+    if (!S.visible || !p()) return;
+    compute(); terrain(); minis(); sync(); redrawClips(pulse); kick();
+  }
+  const changed = () => { S.live = true; hideCount(); q('[data-a="undo"]').hidden = true; refresh(true); };
 
   // ---------- the landscape ----------
-  const COLS = 64, ROWS = 32, K = 9;
+  const COLS = 64, ROWS = 28, K = 10, HOT = 0.8;
   const plane = new Float32Array(COLS * ROWS);
-  for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) plane[j * COLS + i] = j / (ROWS - 1);
-  const Tcur = new Float32Array(plane), Ttgt = new Float32Array(plane);
-  let sCur = 0, sTgt = 0, pts = [], span = { t0: 0, t1: 1 }, ripples = [], sweep = null, tone = 0, toneTgt = 0;
-  // smooth value noise, steady for a given spot
+  for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) plane[j * COLS + i] = 1 - j / (ROWS - 1);
+  const Tcur = new Float32Array(plane), Ttgt = new Float32Array(plane), H = new Float32Array(COLS * ROWS);
+  let sCur = 0, pts = [], span = { t0: 0, t1: 4, lo: 48, hi: 72 }, ripples = [], sweep = null, warm = 0;
   const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
   const vnoise = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
     const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1); return (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v) * 2 - 1; };
+  const pitchOf = n => n.drums ? span.lo + (((n.p - 36) % 9 + 9) % 9) / 8 * (span.hi - span.lo) : n.p;
   function terrain() {
-    const P = prefs(), { pairs, keep } = targets(), A = k => P.amount * (P.amt[k] ?? 1);
+    const P = prefs(), { pairs, keep } = targets();
     pts = [];
-    for (const [t, c] of pairs) for (const n of c.notes || []) { const b = c.start + n.s; if (keep(b)) pts.push({ b, l: n.l, p: n.p, v: n.v, a: n.a, drums: t.type === 'drums' }); }
-    toneTgt = P.muf ? 0.16 * (P.amt.muf ?? 1) : 0;
+    for (const [t, c] of pairs) for (const n of c.notes || []) { const b = c.start + n.s; if (keep(b)) pts.push({ b, l: n.l, p: n.p, v: n.v, a: S.preview.has(n) ? S.preview.get(n) : saved(t, n), drums: t.type === 'drums' }); }
     if (!pts.length) { Ttgt.set(plane); return; }
     const pitched = pts.filter(x => !x.drums).map(x => x.p);
-    let lo = pitched.length ? Math.min(...pitched) - 3 : 36, hi = pitched.length ? Math.max(...pitched) + 3 : 84;
+    let lo = pitched.length ? Math.min(...pitched) - 4 : 36, hi = pitched.length ? Math.max(...pitched) + 5 : 84;
     if (hi - lo < 14) { const m = (hi + lo) / 2; lo = m - 7; hi = m + 7; }
-    span = { t0: Math.min(...pts.map(x => x.b)), t1: Math.max(...pts.map(x => x.b + x.l)) };
-    const tl = Math.max(span.t1 - span.t0, 1), spread = P.pan ? 1 + 0.8 * (P.amt.pan ?? 1) : 1, loose = P.t ? 0.09 * (P.amt.t ?? 1) : 0;
-    const bump = new Float32Array(COLS * ROWS), step = Math.ceil(pts.length / 500);
-    for (let q2 = 0; q2 < pts.length; q2 += step) {
-      const n = pts[q2], pitch = n.drums ? lo + (((n.p - 36) % 9 + 9) % 9) / 8 * (hi - lo) : n.p;
-      const x0 = (pitch - lo) / (hi - lo), cx = (0.5 + (x0 - 0.5) * spread) * (COLS - 1), cy = (n.b - span.t0) / tl * (ROWS - 1);
-      const gain = P.v && n.a && n.a.v ? n.a.v ** 3 : 1, amp = n.v * gain * step, rx = 2.4 * (P.pan ? 1 + 0.2 * (P.amt.pan ?? 1) : 1), ry = clamp(n.l / tl * (ROWS - 1), 0.9, 4);
+    const t0 = Math.floor(Math.min(...pts.map(x => x.b)) / 4) * 4, t1 = Math.max(t0 + 4, Math.ceil(Math.max(...pts.map(x => x.b + Math.min(x.l, 4))) / 4) * 4);
+    span = { t0, t1, lo, hi };
+    const tl = t1 - t0, spread = P.pan ? 1 + 0.35 * (P.amt.pan ?? 1) : 1, loose = P.t ? 0.08 * (P.amt.t ?? 1) : 0;
+    const bump = new Float32Array(COLS * ROWS), step = Math.ceil(pts.length / 600);
+    for (let k = 0; k < pts.length; k += step) {
+      const n = pts[k], len = Math.min(n.l, 2), y0 = (hi - pitchOf(n)) / (hi - lo);
+      const cx = (n.b + len * 0.35 - t0) / tl * (COLS - 1), cy = y0 * (ROWS - 1);
+      const gain = P.v && n.a && n.a.v ? n.a.v ** 1.6 : 1, amp = n.v * gain * step, rx = clamp(len / tl * (COLS - 1) * 0.6, 0.8, 5), ry = 1.3 * spread;
       for (let j = Math.max(0, Math.floor(cy - ry * 2.5)); j <= Math.min(ROWS - 1, Math.ceil(cy + ry * 2.5)); j++)
         for (let i = Math.max(0, Math.floor(cx - rx * 2.5)); i <= Math.min(COLS - 1, Math.ceil(cx + rx * 2.5)); i++)
           bump[j * COLS + i] += amp * Math.exp(-((i - cx) ** 2) / (2 * rx * rx) - ((j - cy) ** 2) / (2 * ry * ry));
@@ -259,52 +257,60 @@ L.contour = (() => {
     let mx = 0; for (const b of bump) mx = Math.max(mx, b);
     for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
       const k = j * COLS + i;
-      Ttgt[k] = clamp(0.2 * plane[k] + 0.7 * (mx ? (bump[k] / mx) ** 0.65 : 0) + 0.04 + vnoise(i * 0.16, j * 0.22) * 0.05 + (loose ? vnoise(i * 0.7 + 9, j * 0.9) * loose : 0), 0, 1);
+      Ttgt[k] = clamp(0.84 * (mx ? (bump[k] / mx) ** 0.65 : 0) + 0.03 + vnoise(i * 0.16, j * 0.22) * 0.012 + (loose ? vnoise(i * 0.7 + 9, j * 0.9) * loose : 0), 0, 1);
     }
-    void A;
   }
-  // tone ramp: cool and dark at the bottom of the land, warm and bright at the peaks
-  const RAMP = [[17, 22, 38], [26, 40, 98], [46, 74, 214], [126, 124, 118], [255, 107, 74], [255, 196, 84]];
-  const ramp = u => { u = clamp(u, 0, 1) * (RAMP.length - 1); const i = Math.min(RAMP.length - 2, Math.floor(u)), f = u - i, a = RAMP[i], b = RAMP[i + 1]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f]; };
-  const LUT = []; // band colours, rebuilt when the tone shifts
-  let lutTone = -1;
-  const buildLut = () => { LUT.length = 0; for (let b = 0; b < K; b++) { const c = ramp(b / (K - 1) * 0.92 + tone); LUT.push(c.map(v => v * 0.62 + 6)); } lutTone = tone; };
+  // colours come from the theme, so the field fits every theme
+  let tok = null;
+  const rgb = c => { const x = document.createElement('canvas').getContext('2d'); x.fillStyle = '#000'; x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+  function tokens() {
+    const cs = getComputedStyle(q('.ct-field')), g = v => cs.getPropertyValue(v).trim();
+    tok = { well: g('--ink') || '#1c1b19', line: rgb(g('--paper') || '#d8d3c7'), sig: rgb(g('--sig') || '#e4572e'), ink: g('--ink') || '#1c1b19' };
+  }
   const off = document.createElement('canvas'), ox = off.getContext('2d');
-  const H = new Float32Array(COLS * ROWS);
   function draw() {
     const dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(field.clientWidth * dpr), Hh = Math.round(field.clientHeight * dpr);
     if (!W || !Hh) return;
     if (field.width !== W || field.height !== Hh) { field.width = W; field.height = Hh; }
+    if (!tok) tokens();
+    const [lr, lg, lb] = tok.line, [sr, sg, sb] = tok.sig;
     for (let k = 0; k < H.length; k++) H[k] = plane[k] + (Tcur[k] - plane[k]) * sCur;
-    if (Math.abs(lutTone - tone) > 0.002) buildLut();
-    // the bands, at half resolution
+    fx.fillStyle = tok.well; fx.fillRect(0, 0, W, Hh);
+    const tl = span.t1 - span.t0, X = b => (b - span.t0) / tl * W, Y = pch => (span.hi - pch) / (span.hi - span.lo) * Hh;
+    // bars and beats, with the bar numbers along the top
+    fx.font = `600 ${10 * dpr}px ${getComputedStyle(document.body).fontFamily}`; fx.textBaseline = 'top';
+    for (let b = span.t0; b <= span.t1; b++) {
+      const x = Math.round(X(b)), bar = (b % 4) === 0;
+      fx.fillStyle = `rgba(${lr},${lg},${lb},${bar ? 0.18 : 0.06})`; fx.fillRect(x, 0, Math.max(1, Math.round(dpr)), Hh);
+      if (bar && b < span.t1) { fx.fillStyle = `rgba(${lr},${lg},${lb},.6)`; fx.fillText(String(b / 4 + 1), x + 4 * dpr, 4 * dpr); }
+    }
+    // only the peaks are filled, in the one hot colour
     const w2 = Math.max(2, W >> 2), h2 = Math.max(2, Hh >> 2);
     if (off.width !== w2 || off.height !== h2) { off.width = w2; off.height = h2; }
-    const img = ox.createImageData(w2, h2), d = img.data;
-    for (let y = 0; y < h2; y++) {
+    const img = ox.createImageData(w2, h2), d = img.data, fa = Math.round(255 * (0.18 + warm * 0.3));
+    if (sCur > 0.02) for (let y = 0; y < h2; y++) {
       const gy = y / (h2 - 1) * (ROWS - 1), j = Math.min(ROWS - 2, Math.floor(gy)), fy = gy - j;
       for (let x = 0; x < w2; x++) {
-        const gx = x / (w2 - 1) * (COLS - 1), i = Math.min(COLS - 2, Math.floor(gx)), fx2 = gx - i, k = j * COLS + i;
-        const h = (H[k] * (1 - fx2) + H[k + 1] * fx2) * (1 - fy) + (H[k + COLS] * (1 - fx2) + H[k + COLS + 1] * fx2) * fy;
-        const c = LUT[Math.min(K - 1, Math.max(0, Math.floor(h * K)))], o = (y * w2 + x) * 4;
-        d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255;
+        const gx = x / (w2 - 1) * (COLS - 1), i = Math.min(COLS - 2, Math.floor(gx)), f = gx - i, k = j * COLS + i;
+        const h = (H[k] * (1 - f) + H[k + 1] * f) * (1 - fy) + (H[k + COLS] * (1 - f) + H[k + COLS + 1] * f) * fy;
+        if (h > HOT) { const o = (y * w2 + x) * 4; d[o] = sr; d[o + 1] = sg; d[o + 2] = sb; d[o + 3] = fa; }
       }
     }
     ox.putImageData(img, 0, 0);
-    fx.imageSmoothingEnabled = false; fx.drawImage(off, 0, 0, W, Hh);
-    // contour lines (marching squares)
+    fx.imageSmoothingEnabled = true; fx.drawImage(off, 0, 0, W, Hh);
+    // thin, even contour lines (marching squares)
     const sx = W / (COLS - 1), sy = Hh / (ROWS - 1);
     fx.lineWidth = Math.max(1, dpr); fx.lineJoin = 'round';
     for (let b = 1; b < K; b++) {
-      const lv = b / K;
-      fx.strokeStyle = `rgba(240,236,226,${(b % 3 === 0 ? 0.55 : 0.26) + (S.hover ? 0.2 : 0)})`;
+      const lv = b / K, hot = lv >= HOT && sCur > 0.02;
+      fx.strokeStyle = hot ? `rgb(${sr},${sg},${sb})` : `rgba(${lr},${lg},${lb},${b % 5 === 0 ? 0.4 : 0.22})`;
       fx.beginPath();
       for (let j = 0; j < ROWS - 1; j++) for (let i = 0; i < COLS - 1; i++) {
         const k = j * COLS + i, a = H[k], bb = H[k + 1], c = H[k + COLS + 1], e = H[k + COLS];
         const idx = (a > lv ? 8 : 0) | (bb > lv ? 4 : 0) | (c > lv ? 2 : 0) | (e > lv ? 1 : 0);
         if (!idx || idx === 15) continue;
-        const f = (u, v) => (lv - u) / (v - u || 1e-6);
-        const T = [(i + f(a, bb)) * sx, j * sy], R = [(i + 1) * sx, (j + f(bb, c)) * sy], B = [(i + f(e, c)) * sx, (j + 1) * sy], Lf = [i * sx, (j + f(a, e)) * sy];
+        const t = (u, v) => (lv - u) / (v - u || 1e-6);
+        const T = [(i + t(a, bb)) * sx, j * sy], R = [(i + 1) * sx, (j + t(bb, c)) * sy], B = [(i + t(e, c)) * sx, (j + 1) * sy], Lf = [i * sx, (j + t(a, e)) * sy];
         const seg = (u, v) => { fx.moveTo(u[0], u[1]); fx.lineTo(v[0], v[1]); };
         switch (idx) {
           case 1: case 14: seg(Lf, B); break;
@@ -319,32 +325,27 @@ L.contour = (() => {
       }
       fx.stroke();
     }
-    // the playhead and the notes sounding now: the only things that glow
-    const tl = Math.max(span.t1 - span.t0, 1);
+    // the notes themselves, faintly, so the peaks visibly come from them
+    fx.fillStyle = `rgba(${lr},${lg},${lb},.5)`;
+    const nh = Math.max(1.5 * dpr, Hh / (span.hi - span.lo) * 0.35);
+    for (const n of pts) fx.fillRect(X(n.b), Y(pitchOf(n)) - nh / 2, Math.max(2 * dpr, Math.min(n.l, 4) / tl * W - dpr), nh);
+    // the playhead and the notes sounding now
     if (L.engine.playing && pts.length) {
-      const beat = L.engine.currentBeat(), y = (beat - span.t0) / tl * Hh;
-      if (y >= 0 && y <= Hh) { fx.strokeStyle = '#c6f432'; fx.lineWidth = 1.5 * dpr; fx.beginPath(); fx.moveTo(0, y); fx.lineTo(W, y); fx.stroke(); }
+      const x = X(L.engine.currentBeat());
+      if (x >= 0 && x <= W) { fx.fillStyle = `rgb(${sr},${sg},${sb})`; fx.fillRect(x, 0, 1.5 * dpr, Hh); }
     }
     for (const r of ripples) {
-      const k = r.age / 700, rad = (6 + k * 46) * dpr;
-      fx.strokeStyle = `rgba(198,244,50,${(1 - k) * 0.9})`; fx.lineWidth = 1.5 * dpr;
-      fx.beginPath(); fx.arc(r.x * W, r.y * Hh, rad, 0, Math.PI * 2); fx.stroke();
+      const k = r.age / 700;
+      fx.strokeStyle = `rgba(${sr},${sg},${sb},${(1 - k) * 0.9})`; fx.lineWidth = 1.5 * dpr;
+      fx.beginPath(); fx.arc(r.x * W, r.y * Hh, (4 + k * 34) * dpr, 0, Math.PI * 2); fx.stroke();
     }
     if (sweep) {
-      const k = sweep.age / 600, y = k * Hh;
-      fx.fillStyle = 'rgba(255,107,74,.10)'; fx.fillRect(0, 0, W, y);
-      fx.strokeStyle = '#ff6b4a'; fx.lineWidth = 2 * dpr; fx.beginPath(); fx.moveTo(0, y); fx.lineTo(W, y); fx.stroke();
+      const x = sweep.age / 600 * W;
+      fx.fillStyle = `rgba(${sr},${sg},${sb},.12)`; fx.fillRect(0, 0, x, Hh);
+      fx.fillStyle = `rgb(${sr},${sg},${sb})`; fx.fillRect(x, 0, 2 * dpr, Hh);
     }
   }
-  // where a note sits on the landscape, for ripples
-  function spot(n) {
-    const pitched = pts.filter(x => !x.drums).map(x => x.p), P = prefs();
-    let lo = pitched.length ? Math.min(...pitched) - 3 : 36, hi = pitched.length ? Math.max(...pitched) + 3 : 84;
-    if (hi - lo < 14) { const m = (hi + lo) / 2; lo = m - 7; hi = m + 7; }
-    const pitch = n.drums ? lo + (((n.p - 36) % 9 + 9) % 9) / 8 * (hi - lo) : n.p, spread = P.pan ? 1 + 0.8 * (P.amt.pan ?? 1) * sCur / Math.max(P.amount, 0.01) : 1;
-    return { x: clamp(0.5 + ((pitch - lo) / (hi - lo) - 0.5) * Math.min(spread, 1.8), 0.02, 0.98), y: (n.b - span.t0) / Math.max(span.t1 - span.t0, 1) };
-  }
-  const ripple = (x, y) => { if (!reduced()) ripples.push({ x, y, age: 0 }); if (ripples.length > 48) ripples.shift(); };
+  const ripple = n => { if (reduced()) return; ripples.push({ x: (n.b - span.t0) / (span.t1 - span.t0), y: (span.hi - pitchOf(n)) / (span.hi - span.lo), age: 0 }); if (ripples.length > 48) ripples.shift(); };
 
   // ---------- meters: level and stereo width of the whole mix ----------
   let tap = null, lvl = 0, wid = 0;
@@ -357,9 +358,11 @@ L.contour = (() => {
   }
   function closeTap() { if (tap) try { tap.G.limiter.disconnect(tap.split); } catch { /* gone */ } tap = null; }
   function meters() {
+    const pl = L.engine.playing;
+    host.classList.toggle('ct-playing', pl);
     let L2 = 0, W2 = 0;
-    if (L.engine.playing && (!tap || tap.G !== L.engine.graph())) { closeTap(); openTap(); } // the engine may have rebuilt its graph
-    if (tap && L.engine.playing) {
+    if (pl && (!tap || tap.G !== L.engine.graph())) { closeTap(); openTap(); } // the engine may have rebuilt its graph
+    if (tap && pl) {
       tap.aL.getFloatTimeDomainData(tap.bl); tap.aR.getFloatTimeDomainData(tap.br);
       let pk = 0, m = 0, s = 0;
       for (let i = 0; i < 1024; i++) { const l = tap.bl[i], r = tap.br[i]; pk = Math.max(pk, Math.abs(l), Math.abs(r)); m += ((l + r) / 2) ** 2; s += ((l - r) / 2) ** 2; }
@@ -372,49 +375,55 @@ L.contour = (() => {
   }
 
   // ---------- the loop: runs only while something is moving ----------
-  let raf = 0, last = 0, lastBeat = null;
-  const kick = () => { if (!raf && dlg.open) raf = requestAnimationFrame(tick); };
+  let raf = 0, last = 0, lastBeat = null, wasPlaying = false;
+  const kick = () => { if (!raf && S.visible) raf = requestAnimationFrame(tick); };
   function tick(now) {
     raf = 0;
-    if (!dlg.open) return;
+    if (!S.visible) { closeTap(); return; }
     const dt = Math.min(64, last ? now - last : 16); last = now;
     let busy = false;
-    const k = reduced() ? 1 : 1 - Math.exp(-dt / 60);
-    sTgt = S.bypass || !S.live || !kindsOn(prefs()) ? 0 : Math.max(prefs().amount, 0.0001) ** 0.7;
+    const k = reduced() ? 1 : 1 - Math.exp(-dt / 60), P = prefs();
+    const sTgt = S.bypass || !S.live || !kindsOn(P) ? 0 : Math.max(P.amount, 0.0001) ** 0.7;
     if (Math.abs(sTgt - sCur) > 0.002) { sCur += (sTgt - sCur) * k; busy = true; } else sCur = sTgt;
-    const tT = S.bypass || !S.live ? 0 : toneTgt * prefs().amount;
-    if (Math.abs(tT - tone) > 0.002) { tone += (tT - tone) * k; busy = true; } else tone = tT;
+    const wT = S.bypass || !S.live || !P.muf ? 0 : P.amount * (P.amt.muf ?? 1);
+    if (Math.abs(wT - warm) > 0.002) { warm += (wT - warm) * k; busy = true; } else warm = wT;
     for (let i = 0; i < Tcur.length; i++) { const d = Ttgt[i] - Tcur[i]; if (Math.abs(d) > 0.002) { Tcur[i] += d * k; busy = true; } else Tcur[i] = Ttgt[i]; }
-    if (L.engine.playing) {
+    const pl = L.engine.playing;
+    if (pl) {
       busy = true;
       const beat = L.engine.currentBeat();
-      if (lastBeat !== null && beat > lastBeat && beat - lastBeat < 2) for (const n of pts) if (n.b > lastBeat && n.b <= beat) { const s = spot(n); ripple(s.x, s.y); }
+      if (lastBeat !== null && beat > lastBeat && beat - lastBeat < 2) for (const n of pts) if (n.b > lastBeat && n.b <= beat) ripple(n);
       lastBeat = beat;
     } else lastBeat = null;
+    if (pl !== wasPlaying) { wasPlaying = pl; sync(); }
     ripples.forEach(r => { r.age += dt; }); ripples = ripples.filter(r => r.age < 700); if (ripples.length) busy = true;
     if (sweep) { sweep.age += dt; if (sweep.age >= 600) sweep = null; else busy = true; }
     draw();
     if (meters()) busy = true;
-    const ps = q('.ct-play span'), pl = L.engine.playing ? '■' : '▶'; if (ps.textContent !== pl) sync();
     if (busy) raf = requestAnimationFrame(tick); else last = 0;
   }
 
-  // ---------- small previews beside each shape, drawn from the notes as shaped ----------
+  // ---------- previews beside each shape, drawn from the notes as shaped ----------
   function minis() {
-    const P = prefs(), tl = Math.max(span.t1 - span.t0, 1), list = pts.length > 64 ? pts.filter((_, i) => i % Math.ceil(pts.length / 64) === 0) : pts;
+    if (!tok) tokens();
+    const P = prefs(), tl = span.t1 - span.t0, list = pts.length > 96 ? pts.filter((_, i) => i % Math.ceil(pts.length / 96) === 0) : pts;
+    const [sr, sg, sb] = tok.sig, sig = `rgb(${sr},${sg},${sb})`, ink = getComputedStyle(host).getPropertyValue('--ink').trim() || '#000';
     qa('.ct-mini').forEach(cv => {
-      const m = cv.dataset.m, c = cv.getContext('2d'), w = cv.width, h = cv.height, on = P[m] && S.live && !S.bypass;
+      const dpr = Math.min(2, devicePixelRatio || 1), w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+      if (!w || !h) return;
+      if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+      const m = cv.dataset.m, c = cv.getContext('2d'), on = P[m] && S.live && !S.bypass;
       c.clearRect(0, 0, w, h);
-      c.strokeStyle = '#3a4050'; c.lineWidth = 2; c.beginPath(); c.moveTo(0, h / 2); c.lineTo(w, h / 2); c.stroke();
+      c.globalAlpha = 0.3; c.fillStyle = ink; c.fillRect(0, Math.round(h / 2), w, dpr); c.globalAlpha = 1;
       if (!on || !list.length) return;
-      const X = n => 6 + (n.b - span.t0) / tl * (w - 12);
-      c.lineWidth = 3; c.strokeStyle = '#ff6b4a'; c.fillStyle = '#ff6b4a';
+      const X = n => 3 * dpr + (n.b - span.t0) / tl * (w - 6 * dpr);
+      c.fillStyle = sig;
       for (const n of list) {
         const a = n.a || {};
-        if (m === 'v' && a.v) { const db = 20 * Math.log10(a.v); c.beginPath(); c.moveTo(X(n), h / 2); c.lineTo(X(n), h / 2 - db * 3.2); c.stroke(); }
-        if (m === 'pan' && a.pan !== undefined) { c.beginPath(); c.arc(w / 2 + a.pan * w * 0.75, 6 + (n.b - span.t0) / tl * (h - 12), 3, 0, 7); c.fill(); }
-        if (m === 'muf' && a.muf !== undefined) { const col = ramp(0.95 - a.muf * 2.4); c.fillStyle = `rgb(${col.map(Math.round)})`; c.fillRect(X(n) - 2, 8, 4, h - 16); }
-        if (m === 't' && a.t !== undefined) { c.strokeStyle = '#59606f'; c.beginPath(); c.moveTo(X(n), 8); c.lineTo(X(n), h / 2); c.stroke(); c.strokeStyle = '#ff6b4a'; c.beginPath(); c.moveTo(X(n) + a.t * 500, h / 2); c.lineTo(X(n) + a.t * 500, h - 8); c.stroke(); }
+        if (m === 'v' && a.v) { const db = 20 * Math.log10(a.v), y = h / 2 - db / 4 * (h / 2 - 2 * dpr); c.fillRect(X(n) - dpr, Math.min(y, h / 2), 2 * dpr, Math.abs(y - h / 2) || dpr); }
+        if (m === 'pan' && a.pan !== undefined) { c.beginPath(); c.arc(X(n), h / 2 - a.pan / 0.6 * (h / 2 - 3 * dpr), 2 * dpr, 0, 7); c.fill(); }
+        if (m === 'muf' && a.muf !== undefined) { c.globalAlpha = clamp(1 - a.muf * 2.6, 0.12, 1); c.fillRect(X(n) - dpr, 3 * dpr, 2 * dpr, h - 6 * dpr); c.globalAlpha = 1; }
+        if (m === 't' && a.t !== undefined) { const dx = a.t * 600 * dpr; c.globalAlpha = 0.35; c.fillStyle = ink; c.fillRect(X(n) - dpr / 2, 3 * dpr, dpr, h / 2 - 3 * dpr); c.globalAlpha = 1; c.fillStyle = sig; c.fillRect(X(n) + dx - dpr, h / 2, 2 * dpr, h / 2 - 3 * dpr); }
       }
     });
   }
@@ -422,97 +431,106 @@ L.contour = (() => {
   // ---------- applying ----------
   function showCount() { const el = q('.ct-count'); el.hidden = false; void el.offsetWidth; el.classList.add('in'); }
   function hideCount() { const el = q('.ct-count'); el.classList.remove('in'); el.hidden = true; }
-  function markClips(cls, on, ids) {
-    for (const id of ids) { const el = document.querySelector(`.clip[data-clip="${id}"]`); if (!el) continue; if (on) { el.classList.remove(cls); void el.offsetWidth; } el.classList.toggle(cls, on); }
-  }
   function apply() {
     const P = prefs(), T = targets();
     if (!T.count || !kindsOn(P)) return;
-    S.live = true; preview();
+    compute();
+    let n = 0;
+    for (const [note, a] of S.preview) { if (a) note.a = { ...a }; else delete note.a; n++; }
     const tracks = new Set(T.pairs.map(([t]) => t));
-    tracks.forEach(t => { t.auraPrefs = JSON.parse(JSON.stringify(P)); });
+    tracks.forEach(t => { t.auraOff = false; t.auraPrefs = JSON.parse(JSON.stringify(P)); });
     p().auraPrefs = JSON.parse(JSON.stringify(P));
-    L.commit(); snapshot(); S.dirty = false;
-    q('.ct-count b').textContent = T.count.toLocaleString();
-    hideCount();
+    L.commit();
+    q('.ct-count b').textContent = n.toLocaleString(); hideCount();
     const ids = T.pairs.map(([, c]) => c.id);
-    requestAnimationFrame(() => markClips('ct-sweep', true, ids));
-    setTimeout(() => markClips('ct-sweep', false, ids), 900);
+    requestAnimationFrame(() => ids.forEach(id => { const el = document.querySelector(`.clip[data-clip="${id}"]`); if (el) { el.classList.remove('ct-sweep'); void el.offsetWidth; el.classList.add('ct-sweep'); setTimeout(() => el.classList.remove('ct-sweep'), 900); } }));
     if (!reduced()) { sweep = { age: 0 }; kick(); }
-    setTimeout(() => { if (dlg.open && !S.dirty) showCount(); }, reduced() ? 0 : 620);
+    setTimeout(showCount, reduced() ? 0 : 620);
     q('[data-a="undo"]').hidden = false;
-    L.toast(`Contour shaped ${T.count} note${T.count === 1 ? '' : 's'} on ${tracks.size} track${tracks.size === 1 ? '' : 's'}`, 8000, { label: 'Undo', fn: undo });
+    L.toast(`Contour shaped ${n} note${n === 1 ? '' : 's'} on ${tracks.size} track${tracks.size === 1 ? '' : 's'}`, 8000, { label: 'Undo', fn: undo });
     sync();
   }
-  function undo() {
-    L.undo(); snapshot(); S.live = false; S.dirty = true; hideCount();
-    q('[data-a="undo"]').hidden = true;
-    if (dlg.open) { terrain(); minis(); sync(); kick(); }
-  }
+  function undo() { L.undo(); S.live = false; hideCount(); q('[data-a="undo"]').hidden = true; refresh(false); }
   async function remove() {
     const T = targets(), where = S.scope === 'clips' ? (L.selClips().length > 1 ? 'the selected clips' : 'this clip') : S.scope === 'track' ? (L.trackById(L.sel.track) || {}).name : 'every track';
     if (!await L.ask(`Remove Contour from ${esc(where)}${S.only ? ' inside the loop' : ''}? The notes go back to how you played them.`, 'Remove', 'Keep it')) return;
-    restore();
     let n = 0;
     for (const [, c] of T.pairs) for (const x of c.notes || []) if (T.keep(c.start + x.s) && x.a) { delete x.a; n++; }
-    L.commit(); snapshot(); S.live = false; S.dirty = true; hideCount();
-    terrain(); minis(); sync(); kick(); // the land flattens back
+    S.live = false; hideCount();
+    L.commit(); refresh(false); // the land flattens back
     L.toast(`Contour removed from ${n} note${n === 1 ? '' : 's'}`, 6000, { label: 'Undo', fn: undo });
   }
-  function setBypass(on) { S.bypass = on; L.contour.bypass = on; minis(); sync(); kick(); }
+  function setBypass(on) { S.bypass = on; L.contour.bypass = on; minis(); sync(); redrawClips(false); kick(); }
+  function play() {
+    // start where the shaped notes are, so the ripples begin straight away
+    if (!L.engine.playing && pts.length && (L.pos < span.t0 || L.pos >= span.t1)) L.pos = span.t0;
+    L.engine.toggle(); sync(); kick();
+  }
 
   // ---------- events ----------
-  dlg.addEventListener('click', e => {
-    const led = e.target.closest('.ct-led'), seg = e.target.closest('.ct-seg button'), a = e.target.closest('[data-a]')?.dataset.a;
-    if (led) { const P = prefs(); P[led.dataset.k] = !P[led.dataset.k]; ripple(0.5, 0.5); changed(); return; }
+  host.addEventListener('click', e => {
+    const sw = e.target.closest('.ct-sw'), seg = e.target.closest('[data-s]'), a = e.target.closest('[data-a]')?.dataset.a;
+    if (sw) { const P = prefs(); P[sw.dataset.k] = !P[sw.dataset.k]; if (pts.length) ripple(pts[Math.floor(pts.length / 2)]); changed(); return; }
     if (seg && !seg.disabled) { S.scope = seg.dataset.s; changed(); return; }
-    if (a === 'close') dlg.close();
-    else if (a === 'go') apply();
+    if (a === 'go') apply();
     else if (a === 'remove') remove();
     else if (a === 'undo') undo();
     else if (a === 'a') setBypass(false);
     else if (a === 'b') setBypass(true);
-    else if (a === 'play') { L.engine.toggle(); sync(); kick(); }
+    else if (a === 'play') play();
   });
-  dlg.addEventListener('input', e => {
-    if (e.target.id === 'ct-amt') { prefs().amount = +e.target.value / 100; q('.ct-big span').textContent = e.target.value; changed(); }
+  host.addEventListener('input', e => {
+    if (e.target.id === 'ct-amt') { prefs().amount = +e.target.value / 100; changed(); }
     else if (e.target.dataset.amt) { prefs().amt[e.target.dataset.amt] = +e.target.value / 100; changed(); }
   });
   q('#ct-amt').addEventListener('dblclick', () => { prefs().amount = 0.6; changed(); });
   q('.ct-only input').addEventListener('change', e => { S.only = e.target.checked; changed(); });
   const go = q('[data-a="go"]');
-  go.addEventListener('pointerenter', () => { S.hover = true; markClips('ct-target', true, targets().pairs.map(([, c]) => c.id)); kick(); });
-  go.addEventListener('pointerleave', () => { S.hover = false; document.querySelectorAll('.clip.ct-target').forEach(el => el.classList.remove('ct-target')); kick(); });
-  // Space: hold to hear the original (A/B); the panel keeps it from reaching the transport
-  const typing = el => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !['range', 'checkbox'].includes(el.type)));
-  dlg.addEventListener('keydown', e => {
-    if (e.code === 'Space' && !typing(e.target)) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) { S.hold = true; setBypass(true); } }
-    else if (e.key !== 'Escape') e.stopPropagation();
-  });
-  dlg.addEventListener('keyup', e => { if (e.code === 'Space' && S.hold) { e.preventDefault(); S.hold = false; setBypass(false); } });
-  dlg.addEventListener('close', () => {
-    restore(); S.snap = null; S.bypass = false; S.hold = false; L.contour.bypass = false;
-    document.querySelectorAll('.clip.ct-target').forEach(el => el.classList.remove('ct-target'));
-    closeTap(); hideCount();
-  });
+  go.addEventListener('pointerenter', () => targets().pairs.forEach(([, c]) => document.querySelector(`.clip[data-clip="${c.id}"]`)?.classList.add('ct-target')));
+  go.addEventListener('pointerleave', () => document.querySelectorAll('.clip.ct-target').forEach(el => el.classList.remove('ct-target')));
+  // with the tab focused, holding Space plays the original instead of starting the transport
+  const typing = el => el && (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && !['range', 'checkbox'].includes(el.type)));
+  host.addEventListener('keydown', e => { if (e.code === 'Space' && !typing(e.target)) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) { S.hold = true; setBypass(true); } } });
+  host.addEventListener('keyup', e => { if (e.code === 'Space' && S.hold) { e.preventDefault(); e.stopPropagation(); S.hold = false; setBypass(false); } });
+  new ResizeObserver(() => { if (S.visible) { draw(); minis(); } }).observe(q('.ct-field'));
+  // playback started from anywhere wakes the field, so the playhead and ripples run
+  setInterval(() => { if (S.visible && L.engine.playing && !raf) kick(); }, 250);
 
-  function open() {
-    const clips = L.selClips().filter(r => r.track.type !== 'audio'), t = L.trackById(L.sel.track);
-    S.scope = clips.length ? 'clips' : t && t.type !== 'audio' ? 'track' : 'all';
-    S.only = false; S.live = true; S.dirty = true;
-    q('[data-a="undo"]').hidden = true; hideCount();
-    snapshot();
-    sCur = 0; Tcur.set(plane); ripples = []; sweep = null;
-    dlg.showModal(); openTap();
-    preview(); // the land rises from flat to the shaped music
-    q('.ct-go').focus();
+  // shown and hidden with its tab
+  function visible(on) {
+    if (on === S.visible) return;
+    S.visible = on;
+    if (on) {
+      const clips = L.selClips().filter(r => r.track.type !== 'audio'), t = L.trackById(L.sel.track);
+      S.scope = clips.length ? 'clips' : t && t.type !== 'audio' ? 'track' : 'all';
+      S.live = true; tok = null; sCur = 0; Tcur.set(plane); ripples = []; sweep = null;
+      openTap(); refresh(false); // the land rises from flat to the shaped music
+    } else {
+      S.preview = new Map(); S.bypass = false; L.contour.bypass = false; closeTap(); hideCount();
+      document.querySelectorAll('.clip.ct-target').forEach(el => el.classList.remove('ct-target'));
+      redrawClips(false);
+    }
   }
-  const btn = $('#b-contour');
-  btn.onclick = open;
-  const has = c => !!(c.notes && c.notes.some(n => n.a));
-  L.on('change', () => { btn.classList.toggle('has', !!(L.project && L.project.tracks.some(t => !t.auraOff && t.clips.some(has)))); });
+  L.on('change', () => { if (S.visible) refresh(false); });
+  L.on('sel', () => {
+    if (!S.visible) return;
+    if (S.scope === 'clips' && !L.selClips().length) { const t = L.trackById(L.sel.track); if (t && t.type !== 'audio') S.scope = 'track'; }
+    refresh(false);
+  });
+  new MutationObserver(() => { tok = null; if (S.visible) { draw(); minis(); } }).observe(document.documentElement, { attributes: true });
 
-  // what the engine asks: the change Contour makes to one note, or null
-  const of = (t, n) => (!L.contour.bypass && !t.auraOff && n.a) || null;
-  return { open, of, has, bypass: false, KINDS };
+  const btn = $('#b-contour');
+  btn.onclick = () => L.showTab('contour');
+  const has = c => !!(c.notes && c.notes.some(n => n.a));
+  L.on('change', () => { btn.classList.toggle('has', !!(p() && p().tracks.some(t => !t.auraOff && t.clips.some(has)))); });
+
+  // what the engine and the clips ask: the change Contour makes to one note, or null.
+  // An export (an offline render) always uses what is saved, never the preview.
+  function of(t, n, g) {
+    if (g && typeof OfflineAudioContext !== 'undefined' && g.ctx instanceof OfflineAudioContext) return saved(t, n);
+    if (L.contour.bypass) return null;
+    if (S.visible && S.preview.has(n)) return S.preview.get(n);
+    return saved(t, n);
+  }
+  return { of, has, visible, bypass: false, KINDS };
 })();

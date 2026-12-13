@@ -48,7 +48,8 @@
     const snd = tab === 'sounds';
     if (!snd) docked = tab;
     $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === (snd ? 'sounds' : docked)));
-    ['editor', 'keys', 'guide', 'mixer'].forEach(id => { $('#' + id).hidden = docked !== id; });
+    ['editor', 'keys', 'guide', 'mixer', 'contour'].forEach(id => { $('#' + id).hidden = docked !== id; });
+    if (L.contour) L.contour.visible(docked === 'contour' && !snd);
     $('#sounds').hidden = !snd;
     document.body.classList.toggle('snd-open', snd);
     if (snd) { L.lib.render(); const q = $('#sounds .lib-q'); if (q && matchMedia('(pointer: fine)').matches) q.focus({ preventScroll: true }); }
@@ -200,7 +201,7 @@
   }).catch(() => {});
 
   // a small picture beside each tab's name
-  for (const b of $$('#tabs [data-tab]')) b.insertAdjacentHTML('afterbegin', L.icon({ editor: 'pen', keys: 'keys', guide: 'styles', sounds: 'sounds', mixer: 'mixer' }[b.dataset.tab] || 'info'));
+  for (const b of $$('#tabs [data-tab]')) b.insertAdjacentHTML('afterbegin', L.icon({ editor: 'pen', keys: 'keys', guide: 'styles', sounds: 'sounds', mixer: 'mixer', contour: 'contour' }[b.dataset.tab] || 'info'));
 
   // ---------- frame loop ----------
   const posEl = $('#pos'), timEl = $('#tim'), tempoEl = $('#tempo span');
