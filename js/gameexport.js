@@ -69,6 +69,7 @@ L.gameExport = (() => {
       lines.push(`    effects: ${fx.length ? fx.join('; ') : 'none'}`);
       lines.push(`    level ${L.db(L.gain(t.vol))} dB, ${Math.abs(t.pan) < 0.01 ? 'centre' : `${Math.round(Math.abs(t.pan) * 100)}% ${t.pan < 0 ? 'left' : 'right'}`}`);
     }
+    lines.push('', `Contour used: ${L.contour.note() ? 'yes. ' + L.contour.note() : 'no'}`);
     lines.push('', 'Files:', ...files.map(f => '  ' + f), '', `Made in Lathe, ${new Date().toISOString().slice(0, 10)}.`);
     return lines.join('\r\n') + '\r\n';
   }
@@ -166,7 +167,7 @@ L.gameExport = (() => {
     const p = L.project, keep = p.tracks.map(t => [t, t.solo, t.mute]);
     try {
       if (root) dir = await root.getDirectoryHandle(g.folder, { create: true });
-      const dur = L.b2s(L.projectEnd()) + TAIL, steps = 1 + list.length, wav = buf => new Blob([L.wav(buf, g.bits)], { type: 'audio/wav' });
+      const dur = L.b2s(L.projectEnd()) + TAIL, steps = 1 + list.length, wav = buf => new Blob([L.wav(buf, g.bits, L.contour.note())], { type: 'audio/wav' });
       const render = (i, label) => E.renderBuffer({ from: 0, dur, sampleRate: SR, progress: f => show((i + f) / (steps + 0.3), label), cancelled: () => cancelled });
       // the mix, as it sounds now (muted tracks stay muted, soloed ones stay soloed)
       await write(`${g.folder}.wav`, wav(await render(0, 'Rendering the mix…')));

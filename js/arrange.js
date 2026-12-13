@@ -44,7 +44,7 @@ L.arr = (() => {
       <div class="trow${t.id === L.sel.track ? ' sel' : ''}" data-track="${t.id}">
         <div class="thead">
           <div class="t-no">${pad(i + 1, 2)}</div>
-          <div class="t-main"><div class="t-name">${esc(t.name)}</div>${t.showAuto ? autoPick(t) : `<div class="t-kind" title="${esc(kind(t))}">${esc(kind(t))}</div>`}</div>
+          <div class="t-main"><div class="t-name">${!t.auraOff && L.contour && t.type !== 'audio' && t.clips.some(L.contour.has) ? '<i class="t-ct" title="Contour is on for this track"></i>' : ''}${esc(t.name)}</div>${t.showAuto ? autoPick(t) : `<div class="t-kind" title="${esc(kind(t))}">${esc(kind(t))}</div>`}</div>
           <div class="t-btns">${switches(t)}<button data-act="showAuto" class="sw-auto${t.showAuto ? ' on' : ''}" title="Automation: draw how volume, pan, filter, reverb or echo change over time" aria-label="Automation" aria-pressed="${!!t.showAuto}">${L.icon('auto')}</button><button data-act="dup" title="Duplicate track: a copy with the same sound, effects and clips" aria-label="Duplicate track">${L.icon('dup')}</button><button data-act="del" class="t-del" title="Delete track (Ctrl+Z brings it back)" aria-label="Delete track">${L.icon('trash')}</button></div>
           <input class="t-vol" type="range" min="0" max="1" step="0.005" value="${t.vol}" title="Volume">
           <div class="t-meter" data-meter="${t.id}" data-dir="x"><i></i></div>
@@ -70,7 +70,7 @@ L.arr = (() => {
   }
   const laneHtml = (t, i, picked, tot) => {
     const ppb = L.view.ppb;
-    return t.clips.filter(c => c.start < win[1] && c.start + c.len > win[0]).map(c => `<div class="clip${picked.has(c.id) ? ' sel' : ''}${c.loop ? ' looped' : ''}${!t.auraOff && L.contour && L.contour.has(c) ? ' contoured' : ''}" data-clip="${c.id}" style="left:${c.start * ppb}px;width:${Math.max(4, c.len * ppb - 1)}px;--c:var(--clip-${i % 4 + 1});--rep:${(c.loop || c.len) * ppb}px"><span>${esc(c.name)}</span><canvas></canvas><i class="c-l"></i><i class="c-r" title="Drag to change the length (adds empty space)"></i><i class="c-loop" title="Drag to repeat this clip">${L.icon('loop')}</i></div>`).join('')
+    return t.clips.filter(c => c.start < win[1] && c.start + c.len > win[0]).map(c => `<div class="clip${picked.has(c.id) ? ' sel' : ''}${c.loop ? ' looped' : ''}${!t.auraOff && L.contour && L.contour.has(c) ? ' contoured' : ''}" data-clip="${c.id}" style="left:${c.start * ppb}px;width:${Math.max(4, c.len * ppb - 1)}px;--c:var(--clip-${i % 4 + 1});--rep:${(c.loop || c.len) * ppb}px"><span>${esc(c.name)}</span><canvas></canvas><i class="c-l"></i><i class="c-r" title="Drag to change the length (adds empty space)"></i><i class="c-loop" title="Drag to repeat this clip">${L.icon('loop')}</i>${!t.auraOff && L.contour && L.contour.has(c) ? '<i class="c-ct"></i>' : ''}</div>`).join('')
       + (t.showAuto ? `<svg class="auto" width="${tot * ppb}" height="${TH - 1}">${autoSvg(t, tot * ppb)}</svg>` : '');
   };
   // brings the clips around the view onto the page when it has scrolled past the ones that are there

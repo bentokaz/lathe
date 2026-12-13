@@ -70,7 +70,8 @@ L.drawWave = (cv, buf, t0, t1, col) => {
   }
 };
 
-L.wav = (buf, bits = 16) => {
+// meta: optional text written into the file's INFO comment (e.g. that Contour was used), read by most audio tools
+L.wav = (buf, bits = 16, meta = '') => {
   const ch = buf.numberOfChannels, n = buf.length, B = bits / 8, size = n * ch * B, out = new DataView(new ArrayBuffer(44 + size));
   const str = (o, s) => { for (let i = 0; i < s.length; i++) out.setUint8(o + i, s.charCodeAt(i)); };
   str(0, 'RIFF'); out.setUint32(4, 36 + size, true); str(8, 'WAVEfmt ');
@@ -86,7 +87,14 @@ L.wav = (buf, bits = 16) => {
       out.setUint8(o, s & 255); out.setUint8(o + 1, (s >> 8) & 255); out.setUint8(o + 2, (s >> 16) & 255); o += 3;
     } else { out.setInt16(o, v < 0 ? v * 0x8000 : v * 0x7fff, true); o += 2; }
   }
-  return out.buffer;
+  if (!meta) return out.buffer;
+  const enc = s => { const b = [...new TextEncoder().encode(s)]; b.push(0); if (b.length % 2) b.push(0); return b; };
+  const sw = enc('Lathe'), cm = enc(meta), info = [...'INFO'].map(c => c.charCodeAt(0));
+  const chunk = (id, b) => [...[...id].map(c => c.charCodeAt(0)), b.length & 255, (b.length >> 8) & 255, (b.length >> 16) & 255, b.length >>> 24, ...b];
+  const list = [...info, ...chunk('ISFT', sw), ...chunk('ICMT', cm)], tail = new Uint8Array(chunk('LIST', list));
+  const all = new Uint8Array(out.byteLength + tail.length); all.set(new Uint8Array(out.buffer)); all.set(tail, out.byteLength);
+  new DataView(all.buffer).setUint32(4, all.length - 8, true);
+  return all.buffer;
 };
 
 L.download = (blob, name) => {

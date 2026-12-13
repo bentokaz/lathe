@@ -84,7 +84,7 @@ L.exporter = (() => {
     let blob;
     if (how === 'aiff') blob = new Blob([aiff(buf)], { type: 'audio/aiff' });
     else if (how.startsWith('mp3')) blob = await mp3(buf, +how.split(':')[1], f => progress(0.8 + f / 5, 'Encoding MP3…'));
-    else if (how === 'pcm-s16') blob = new Blob([L.wav(buf)], { type: 'audio/wav' });
+    else if (how === 'pcm-s16') blob = new Blob([L.wav(buf, 16, L.contour.note())], { type: 'audio/wav' });
     else blob = await encoded(buf, ext, how);
     return [blob, `${fileName()}${loop ? ' (loop)' : ''}.${ext}`];
   }
