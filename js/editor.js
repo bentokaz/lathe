@@ -107,20 +107,28 @@ L.ed = (() => {
   function lane(c, e, S, t) {
     const m = vmode(), area = host.querySelector('.ed-varea'), off = host.querySelector('.ed-aoff');
     host.querySelector('.ed-vel').classList.toggle('au', m !== 'vel');
-    host.querySelector('.ed-vtip').textContent = m === 'vel' ? '' : 'Contour · ' + AL[m].tip;
+    // in Velocity, Contour's volume change sits on each bar as a cap of the ramp: above the bar when it made the note
+    // louder, cut into it when softer
+    const A = n => (L.contour ? L.contour.of(t, n) : (!t.auraOff && n.a)) || null, caps = m === 'vel' && c.notes.some(n => { const a = A(n); return a && a.v; });
+    host.querySelector('.ed-vtip').textContent = m === 'vel' ? (caps ? 'Contour caps: Alt-drag, right-click resets' : '') : 'Contour · ' + AL[m].tip;
     off.hidden = m === 'vel' || !c.notes.some(n => n.a);
     off.textContent = t.auraOff ? 'Contour: Off' : 'Contour: On';
     off.title = t.auraOff ? 'Contour is switched off on this track. Click to switch it on' : 'Click to switch Contour off on this track (its changes are kept)';
     off.setAttribute('aria-pressed', String(!t.auraOff));
     off.classList.toggle('is-off', !!t.auraOff);
     const bars = m === 'vel'
-      ? c.notes.map(n => `<i class="${S.has(n) ? 'sel' : ''}" style="left:${n.s * e}px;height:${n.v * 100}%"></i>`)
+      ? c.notes.map(n => {
+        const a = A(n), bar = `<i class="${S.has(n) ? 'sel' : ''}" style="left:${n.s * e}px;height:${n.v * 100}%"></i>`;
+        if (!a || !a.v || Math.abs(a.v - 1) < 0.005) return bar;
+        const eff = clamp(n.v * a.v, 0, 1), lo = Math.min(n.v, eff), up = eff > n.v;
+        return bar + `<u class="ed-cap${up ? ' up' : ''}" style="left:${n.s * e}px;bottom:${lo * 100}%;height:${Math.max(1.5, Math.abs(eff - n.v) * 100)}%" title="Contour: ${up ? '+' : ''}${(20 * Math.log10(a.v)).toFixed(1)} dB"></u>`;
+      })
       : c.notes.map(n => {
         const A = AL[m], has = n.a && n.a[m] !== undefined, y = clamp(has ? A.y(n.a[m]) : A.mid ? 0.5 : 0, 0, 1);
         const top = A.mid ? Math.min(y, 0.5) : 0, h = A.mid ? Math.abs(y - 0.5) : y;
         return `<i class="ab${S.has(n) ? ' sel' : ''}${has ? '' : ' none'}" style="left:${n.s * e}px;top:${top * 100}%;height:${h * 100}%"><b style="top:${y > 0.5 || !A.mid ? 100 : 0}%"></b></i>`;
       });
-    [...area.querySelectorAll('i')].forEach(x => x.remove());
+    [...area.querySelectorAll('i, u')].forEach(x => x.remove());
     area.insertAdjacentHTML('beforeend', bars.join(''));
   }
 
@@ -286,7 +294,10 @@ L.ed = (() => {
         const x = (ev.clientX - rect.left) / L.view.eppb, y = clamp((ev.clientY - rect.top) / rect.height, 0, 1), v = clamp(1 - y, 0.05, 1);
         const near = c.notes.filter(n => Math.abs(n.s - x) * L.view.eppb < 7), pick = near.filter(n => S.has(n));
         (pick.length ? pick : near).forEach(n => {
-          if (m === 'vel') n.v = v;
+          // in Velocity, Alt-drag moves Contour's cap and right-click takes Contour's volume change away
+          if (m === 'vel' && reset) { if (n.a) { delete n.a.v; if (!Object.keys(n.a).length) delete n.a; } }
+          else if (m === 'vel' && e.altKey) { n.a = n.a || {}; n.a.v = +clamp(v / Math.max(n.v, 0.05), 0.25, 4).toFixed(3); r.track.auraOff = false; }
+          else if (m === 'vel') n.v = v;
           // right-click hands a note back: Contour forgets that change for it
           else if (reset) { if (n.a) { delete n.a[m]; if (!Object.keys(n.a).length) delete n.a; } }
           else { n.a = n.a || {}; n.a[m] = AL[m].val(y); r.track.auraOff = false; }

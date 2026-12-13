@@ -161,9 +161,6 @@ L.contour = (() => {
         <div class="ct-count" hidden><b></b><span>notes shaped</span></div>
       </div>
       <div class="ct-strip">
-        <div class="ct-levels" title="The three levels of the mix, each on top of the one before">
-          ${['Track volume', 'Automation', 'Contour'].map((n, i) => `<div class="ct-layer${i === 2 ? ' me' : ''}"><span>${n}</span><i><b></b></i></div>`).join('')}
-        </div>
         <div class="ct-meters">
           <div class="ct-meter"><span>Level</span><i><b></b></i></div>
           <div class="ct-meter"><span>Width</span><i><b></b></i></div>
@@ -186,6 +183,9 @@ L.contour = (() => {
       <details class="ct-adv"><summary class="lbl">Amount per shape</summary>
         <div class="ct-advs">${KINDS.map(K => `<label><span>${K.name}</span><input type="range" min="0" max="150" step="5" data-amt="${K.k}"><output></output></label>`).join('')}</div>
       </details>
+      <div class="ct-levels" title="The three levels of the mix, each on top of the one before">
+          ${['Track volume', 'Automation', 'Contour'].map((n, i) => `<div class="ct-layer${i === 2 ? ' me' : ''}"><span>${n}</span><i><b></b></i></div>`).join('')}
+      </div>
     </div>`;
   const q = s => host.querySelector(s), qa = s => [...host.querySelectorAll(s)];
   const field = q('.ct-field canvas'), fx = field.getContext('2d');
@@ -234,6 +234,9 @@ L.contour = (() => {
     const ids = new Set(S.visible ? targets().pairs.map(([, c]) => c.id) : []);
     const all = new Set([...ids, ...S.drawn]); S.drawn = ids;
     if (L.arr.redraw) L.arr.redraw([...all]);
+    // the clips Contour is aiming at get an outline of the ramp (not the theme's selection fill, which can look like it)
+    document.querySelectorAll('.clip.ct-aim').forEach(el => { if (![...ids].some(id => String(id) === el.dataset.clip)) el.classList.remove('ct-aim'); });
+    for (const id of ids) document.querySelector(`.clip[data-clip="${id}"]`)?.classList.add('ct-aim');
     if (pulse && !reduced()) for (const id of ids) { const el = document.querySelector(`.clip[data-clip="${id}"]`); if (el) { el.classList.remove('ct-pulse'); void el.offsetWidth; el.classList.add('ct-pulse'); } }
   }
   function refresh(pulse) {
@@ -294,46 +297,54 @@ L.contour = (() => {
   }
   let tok = null;
   const rgb = c => { const x = document.createElement('canvas').getContext('2d'); x.fillStyle = '#000'; x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+  // Contour's field has two bases: a deep neutral night in dark themes, a warm off-white in light ones. The ramp is what
+  // says Contour. With B (the original) it fades to the panel's own flat colours.
   function tokens() {
-    const cs = getComputedStyle(q('.ct-field')), g = v => cs.getPropertyValue(v).trim();
-    tok = { line: rgb(g('--paper') || '#d8d3c7'), sig: rgb(g('--sig') || '#e4572e'), font: getComputedStyle(document.body).fontFamily };
+    const side = getComputedStyle(q('.ct-side')), g = v => side.getPropertyValue(v).trim(), light = !('dark' in document.documentElement.dataset);
+    tok = {
+      light, sig: rgb(getComputedStyle(q('.ct-field')).getPropertyValue('--sig').trim() || '#e4572e'), font: getComputedStyle(document.body).fontFamily,
+      tBase: rgb(g('--paper-2') || '#ccc'), tLine: rgb(g('--ink') || '#222'),
+      eBase: light ? [244, 236, 228] : [14, 16, 22], eLine: light ? [60, 40, 52] : [226, 220, 232],
+    };
   }
+  const mix = (a, b, t) => [0, 1, 2].map(k => Math.round(a[k] + (b[k] - a[k]) * t));
   let lvl = 0, wid = 0;
   function draw() {
     const dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(field.clientWidth * dpr), Hh = Math.round(field.clientHeight * dpr);
     if (!W || !Hh) return;
     if (field.width !== W || field.height !== Hh) { field.width = W; field.height = Hh; }
     if (!tok) tokens();
-    const line = tok.line, sig = tok.sig, g = glow;
+    const g = glow, light = tok.light, base = mix(tok.tBase, tok.eBase, g), line = mix(tok.tLine, tok.eLine, g), sig = tok.sig;
     for (let k = 0; k < H.length; k++) H[k] = plane[k] + (Tcur[k] - plane[k]) * sCur;
-    // the dark mesh behind the land: a deep base, with ember light pooling under the loudest notes and drifting slowly
     fx.globalCompositeOperation = 'source-over';
-    fx.fillStyle = '#120d17'; fx.fillRect(0, 0, W, Hh);
+    fx.fillStyle = css(base); fx.fillRect(0, 0, W, Hh);
+    // the colour lives in the hotspots under the loudest notes, drifting slowly
     if (g > 0.01) {
-      fx.globalCompositeOperation = 'lighter';
-      const R = Math.min(W, Hh), bright = (0.5 + lvl * 0.7) * g;
+      fx.globalCompositeOperation = light ? 'source-over' : 'lighter';
+      const R = Math.min(W, Hh), bright = (0.5 + lvl * 0.7) * g * (light ? 1.3 : 1);
       const blob = (x, y, r, c, a) => { const gr = fx.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, css(c, a)); gr.addColorStop(1, css(c, 0)); fx.fillStyle = gr; fx.fillRect(x - r, y - r, r * 2, r * 2); };
-      blob(W * (0.15 + 0.06 * Math.sin(phase)), Hh * (0.9 + 0.08 * Math.cos(phase * 0.8)), R * 0.9, EMBER[3], 0.35 * bright);
-      blob(W * (0.85 + 0.05 * Math.cos(phase * 0.9)), Hh * (0.15 + 0.07 * Math.sin(phase * 1.1)), R * 0.8, EMBER[2], 0.22 * bright);
-      for (const s of spots) blob(W * (s.x + 0.025 * Math.sin(phase + s.ph)), Hh * (s.y + 0.04 * Math.cos(phase * 0.9 + s.ph)), R * (0.25 + 0.3 * s.v), ember(0.55 - s.v * 0.5), 0.45 * s.v * bright);
+      blob(W * (0.12 + 0.06 * Math.sin(phase)), Hh * (0.95 + 0.06 * Math.cos(phase * 0.8)), R * 0.7, EMBER[3], 0.12 * bright);
+      for (const s of spots) blob(W * (s.x + 0.025 * Math.sin(phase + s.ph)), Hh * (s.y + 0.04 * Math.cos(phase * 0.9 + s.ph)), R * (0.25 + 0.3 * s.v), ember(0.45 - s.v * 0.45), 0.5 * s.v * bright);
       for (const r of ripples) { const k = r.age / 900; blob(r.x * W, r.y * Hh, (12 + k * 70) * dpr, EMBER[1], 0.6 * (1 - k) * g); }
       fx.globalCompositeOperation = 'source-over';
     }
     const tl = span.t1 - span.t0, X = b => (b - span.t0) / tl * W, Y = pch => (span.hi - pch) / (span.hi - span.lo) * Hh;
-    // bars and beats, with the bar numbers along the top
+    // bars and beats, quiet; in a long view only every fourth bar, so the contours lead
+    const bars = tl / 4, every = bars > 12 ? 4 : 1;
     fx.font = `600 ${10 * dpr}px ${tok.font}`; fx.textBaseline = 'top';
-    for (let b = span.t0; b <= span.t1; b++) {
-      const x = Math.round(X(b)), bar = (b % 4) === 0;
-      fx.fillStyle = css(line, bar ? 0.14 : 0.05); fx.fillRect(x, 0, Math.max(1, Math.round(dpr)), Hh);
-      if (bar && b < span.t1) { fx.fillStyle = css(line, 0.55); fx.fillText(String(b / 4 + 1), x + 4 * dpr, 4 * dpr); }
+    for (let b = span.t0; b <= span.t1; b += every === 1 && bars <= 12 ? 1 : 4) {
+      const bar = b / 4, x = Math.round(X(b)), isBar = (b % 4) === 0;
+      if (isBar && bar % every) continue;
+      fx.fillStyle = css(line, isBar ? 0.1 : 0.04); fx.fillRect(x, 0, Math.max(1, Math.round(dpr)), Hh);
+      if (isBar && b < span.t1) { fx.fillStyle = css(line, 0.5); fx.fillText(String(bar + 1), x + 4 * dpr, 4 * dpr); }
     }
-    // the contour lines, along the ramp: plum in the valleys, gold at the peaks
+    // the contour lines along the ramp: plum in the valleys, gold at the peaks (coral on the light base, where gold is faint)
     const sx = W / (COLS - 1), sy = Hh / (ROWS - 1);
     fx.lineJoin = 'round'; fx.lineCap = 'round';
     for (let b = 1; b < K; b++) {
-      const lv = b / K, c = ember(1 - lv);
+      const lv = b / K, c = mix(line, ember(1 - lv * (light ? 0.8 : 1)), g);
       fx.lineWidth = (lv > 0.7 ? 1.6 : 1.1) * dpr;
-      fx.strokeStyle = g > 0.01 ? `rgba(${Math.round(c[0] * g + line[0] * (1 - g))},${Math.round(c[1] * g + line[1] * (1 - g))},${Math.round(c[2] * g + line[2] * (1 - g))},${0.25 + 0.6 * g * (0.4 + lv * 0.6)})` : css(line, 0.25);
+      fx.strokeStyle = css(c, 0.28 + 0.6 * g * (0.4 + lv * 0.6));
       fx.beginPath();
       for (let j = 0; j < ROWS - 1; j++) for (let i = 0; i < COLS - 1; i++) {
         const k = j * COLS + i, a = H[k], bb = H[k + 1], cc = H[k + COLS + 1], e = H[k + COLS];
@@ -355,10 +366,13 @@ L.contour = (() => {
       }
       fx.stroke();
     }
-    // the notes, coloured by how much Contour changed them: gold slight, rose strong, the theme's own colour unchanged
+    // the notes, spread along the ramp by how much Contour changed them compared with the rest: gold slight, rose,
+    // then plum strong; untouched notes in the panel's own ink
+    let mm = 0.05; for (const n of pts) mm = Math.max(mm, n.m);
     const nh = Math.max(2 * dpr, Hh / (span.hi - span.lo) * 0.4);
     for (const n of pts) {
-      fx.fillStyle = n.m > 0.02 && g > 0.01 ? css(ember(0.1 + n.m * 0.6), 0.55 + 0.4 * g) : css(line, 0.55);
+      const c = n.m > 0.01 ? mix(line, ember(0.05 + (n.m / mm) * 0.9), g) : line;
+      fx.fillStyle = css(c, n.m > 0.01 ? 0.6 + 0.35 * g : 0.5);
       fx.fillRect(X(n.b), Y(pitchOf(n)) - nh / 2, Math.max(2 * dpr, Math.min(n.l, 4) / tl * W - dpr), nh);
     }
     // the playhead keeps the theme's accent, like the record button
@@ -436,29 +450,40 @@ L.contour = (() => {
     if (busy) raf = requestAnimationFrame(tick); else last = 0;
   }
 
-  // ---------- previews beside each shape: gradient bars drawn from the notes as shaped ----------
+  // ---------- previews beside each shape: a continuous curve through the notes as shaped, filled with the ramp ----------
+  // Scaled to the notes themselves (not whole bars), so a short clip fills the preview as well as a long song.
   function minis() {
     if (!tok) tokens();
-    const P = prefs(), tl = span.t1 - span.t0, list = pts.length > 96 ? pts.filter((_, i) => i % Math.ceil(pts.length / 96) === 0) : pts;
+    const P = prefs(), list = pts.slice().sort((a, b) => a.b - b.b);
+    const t0 = list.length ? list[0].b : 0, t1 = list.length ? Math.max(t0 + 0.25, list[list.length - 1].b) : 1;
     const ink = getComputedStyle(host).getPropertyValue('--ink').trim() || '#000';
+    const VAL = { v: a => a.v ? 20 * Math.log10(a.v) / 4 : 0, pan: a => (a.pan || 0) / 0.6, muf: a => 1 - (a.muf || 0) / 0.35 * 2, t: a => -(a.t || 0) / 0.025 };
     qa('.ct-mini').forEach(cv => {
       const dpr = Math.min(2, devicePixelRatio || 1), w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
       if (!w || !h) return;
       if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-      const m = cv.dataset.m, c = cv.getContext('2d'), on = P[m] && S.live && !S.bypass;
+      const m = cv.dataset.m, c = cv.getContext('2d'), on = P[m] && S.live;
       c.clearRect(0, 0, w, h);
-      c.globalAlpha = 0.3; c.fillStyle = ink; c.fillRect(0, Math.round(h / 2), w, dpr); c.globalAlpha = 1;
+      const mid = Math.round(h / 2);
+      c.globalAlpha = 0.3; c.fillStyle = ink; c.fillRect(0, mid, w, dpr); c.globalAlpha = 1;
       if (!on || !list.length) return;
-      const gr = c.createLinearGradient(0, 0, 0, h); EMBER.forEach((col, i) => gr.addColorStop(i / 3, css(col)));
-      const X = n => 3 * dpr + (n.b - span.t0) / tl * (w - 6 * dpr);
-      c.fillStyle = gr;
+      const pad = 4 * dpr, X = b => pad + (b - t0) / (t1 - t0) * (w - pad * 2), Y = v => mid - clamp(v, -1, 1) * (mid - 3 * dpr);
+      // one point per moment: notes struck together are averaged
+      const pts2 = [];
       for (const n of list) {
-        const a = n.a || {};
-        if (m === 'v' && a.v) { const db = 20 * Math.log10(a.v), y = h / 2 - db / 4 * (h / 2 - 2 * dpr); c.fillRect(X(n) - dpr, Math.min(y, h / 2), 2 * dpr, Math.abs(y - h / 2) || dpr); }
-        if (m === 'pan' && a.pan !== undefined) { c.beginPath(); c.arc(X(n), h / 2 - a.pan / 0.6 * (h / 2 - 3 * dpr), 2 * dpr, 0, 7); c.fill(); }
-        if (m === 'muf' && a.muf !== undefined) { c.globalAlpha = clamp(1 - a.muf * 2.6, 0.15, 1); c.fillRect(X(n) - dpr, 3 * dpr, 2 * dpr, h - 6 * dpr); c.globalAlpha = 1; }
-        if (m === 't' && a.t !== undefined) { const dx = a.t * 600 * dpr; c.globalAlpha = 0.35; c.fillStyle = ink; c.fillRect(X(n) - dpr / 2, 3 * dpr, dpr, h / 2 - 3 * dpr); c.globalAlpha = 1; c.fillStyle = gr; c.fillRect(X(n) + dx - dpr, h / 2, 2 * dpr, h / 2 - 3 * dpr); }
+        const v = VAL[m](n.a || {}), x = X(n.b), last = pts2[pts2.length - 1];
+        if (last && Math.abs(last.x - x) < 1.5 * dpr) { last.s += v; last.k++; last.y = Y(last.s / last.k); } else pts2.push({ x, s: v, k: 1, y: Y(v) });
       }
+      const gr = c.createLinearGradient(0, 0, w, 0);
+      if (S.bypass) { gr.addColorStop(0, ink); gr.addColorStop(1, ink); } else EMBER.forEach((col, i) => gr.addColorStop(i / 3, css(col)));
+      c.beginPath(); c.moveTo(pts2[0].x, mid);
+      if (pts2.length === 1) { c.lineTo(pts2[0].x - 2 * dpr, pts2[0].y); c.lineTo(pts2[0].x + 2 * dpr, pts2[0].y); }
+      pts2.forEach((p, i) => { if (!i) c.lineTo(p.x, p.y); else { const q2 = pts2[i - 1], mx = (q2.x + p.x) / 2; c.bezierCurveTo(mx, q2.y, mx, p.y, p.x, p.y); } });
+      c.lineTo(pts2[pts2.length - 1].x, mid); c.closePath();
+      c.globalAlpha = 0.28; c.fillStyle = gr; c.fill(); c.globalAlpha = 1;
+      c.beginPath();
+      pts2.forEach((p, i) => { if (!i) c.moveTo(p.x, p.y); else { const q2 = pts2[i - 1], mx = (q2.x + p.x) / 2; c.bezierCurveTo(mx, q2.y, mx, p.y, p.x, p.y); } });
+      c.lineWidth = 1.6 * dpr; c.strokeStyle = gr; c.stroke();
     });
   }
 
@@ -565,5 +590,5 @@ L.contour = (() => {
     if (S.visible && S.preview.has(n)) return S.preview.get(n);
     return saved(t, n);
   }
-  return { of, has, visible, note, usedOn, bypass: false, KINDS };
+  return { of, has, visible, note, usedOn, aims: id => S.visible && S.drawn.has(id), bypass: false, KINDS };
 })();
