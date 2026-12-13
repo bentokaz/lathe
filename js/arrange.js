@@ -70,7 +70,7 @@ L.arr = (() => {
   }
   const laneHtml = (t, i, picked, tot) => {
     const ppb = L.view.ppb;
-    return t.clips.filter(c => c.start < win[1] && c.start + c.len > win[0]).map(c => `<div class="clip${picked.has(c.id) ? ' sel' : ''}${c.loop ? ' looped' : ''}${!t.auraOff && L.aura && L.aura.has(c) ? ' aura' : ''}" data-clip="${c.id}" style="left:${c.start * ppb}px;width:${Math.max(4, c.len * ppb - 1)}px;--c:var(--clip-${i % 4 + 1});--rep:${(c.loop || c.len) * ppb}px"><span>${esc(c.name)}</span><canvas></canvas><i class="c-l"></i><i class="c-r" title="Drag to change the length (adds empty space)"></i><i class="c-loop" title="Drag to repeat this clip">${L.icon('loop')}</i></div>`).join('')
+    return t.clips.filter(c => c.start < win[1] && c.start + c.len > win[0]).map(c => `<div class="clip${picked.has(c.id) ? ' sel' : ''}${c.loop ? ' looped' : ''}${!t.auraOff && L.contour && L.contour.has(c) ? ' contoured' : ''}" data-clip="${c.id}" style="left:${c.start * ppb}px;width:${Math.max(4, c.len * ppb - 1)}px;--c:var(--clip-${i % 4 + 1});--rep:${(c.loop || c.len) * ppb}px"><span>${esc(c.name)}</span><canvas></canvas><i class="c-l"></i><i class="c-r" title="Drag to change the length (adds empty space)"></i><i class="c-loop" title="Drag to repeat this clip">${L.icon('loop')}</i></div>`).join('')
       + (t.showAuto ? `<svg class="auto" width="${tot * ppb}" height="${TH - 1}">${autoSvg(t, tot * ppb)}</svg>` : '');
   };
   // brings the clips around the view onto the page when it has scrolled past the ones that are there

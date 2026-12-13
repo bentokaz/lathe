@@ -454,7 +454,7 @@ L.engine = (() => {
           for (const nt of c.notes) {
             const rel = r * cl + nt.s, s = c.start + rel;
             if (nt.s >= cl || rel >= c.len || s < a || s >= b) continue;
-            const A = !t.auraOff && nt.a, off = b2t(s + Math.min(nt.l, cl - nt.s, c.len - rel));
+            const A = L.contour ? L.contour.of(t, nt) : (!t.auraOff && nt.a), off = b2t(s + Math.min(nt.l, cl - nt.s, c.len - rel));
             const time = Math.max(0, b2t(s) + (st && st.get(nt) || 0) + (A && A.t || 0)), vel = A && A.v ? Math.min(1.3, nt.v * A.v) : nt.v;
             const dest = A ? noteChain(g, n.in, A, off + 2) : n.in;
             if (t.type === 'drums') drumHit(g, dest, t.inst, lane(nt.p), vel, time);

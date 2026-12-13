@@ -70,7 +70,7 @@ L.ed = (() => {
       <div class="ed-scroll"><div class="ed-inner">
         <div class="ed-rul"><div class="ed-corner">${drums ? 'Kit' : 'Keys'}</div><div class="ed-rule"></div></div>
         <div class="ed-body"><div class="ed-keys">${keys}</div><div class="ed-grid"><div class="ed-out"></div><div class="ed-notes"></div><div class="ed-ph"></div><div class="ed-mq" hidden></div><div class="ed-ghost"></div><div class="ed-pop" hidden></div></div></div>
-        <div class="ed-vel"><div class="ed-vlab"><select class="ed-vmode" title="What this lane shows: each note's velocity, or one of the changes Aura made to it">${LANES.map(([k, n]) => `<option value="${k}"${vmode() === k ? ' selected' : ''}>${n}</option>`).join('')}</select><small class="ed-vtip"></small></div><div class="ed-varea"><button class="ed-aoff" hidden></button></div></div>
+        <div class="ed-vel"><div class="ed-vlab"><select class="ed-vmode" title="What this lane shows: each note's velocity, or one of the changes Contour made to it">${LANES.map(([k, n]) => `<option value="${k}"${vmode() === k ? ' selected' : ''}>${n}</option>`).join('')}</select><small class="ed-vtip"></small></div><div class="ed-varea"><button class="ed-aoff" hidden></button></div></div>
       </div></div>`;
 
     // row shading
@@ -95,8 +95,8 @@ L.ed = (() => {
     wire(sc, grid);
   }
 
-  // ---------- the lane under the notes: velocity, or one of Aura's changes ----------
-  const LANES = [['vel', 'Velocity'], ['v', 'Aura volume'], ['pan', 'Aura pan'], ['muf', 'Aura tone'], ['t', 'Aura timing']];
+  // ---------- the lane under the notes: velocity, or one of Contour's changes ----------
+  const LANES = [['vel', 'Velocity'], ['v', 'Contour volume'], ['pan', 'Contour pan'], ['muf', 'Contour tone'], ['t', 'Contour timing']];
   const vmode = () => L.view.vmode || 'vel';
   const AL = {
     v: { y: a => 0.5 - 20 * Math.log10(a) / 18, val: y => +(10 ** ((0.5 - y) * 18 / 20)).toFixed(3), mid: true, tip: 'up louder, down softer' },
@@ -109,7 +109,7 @@ L.ed = (() => {
     host.querySelector('.ed-vel').classList.toggle('au', m !== 'vel');
     host.querySelector('.ed-vtip').textContent = m === 'vel' ? '' : AL[m].tip;
     off.hidden = m === 'vel' || !c.notes.some(n => n.a);
-    off.textContent = t.auraOff ? 'Aura is off on this track: switch on' : 'Aura on · switch off';
+    off.textContent = t.auraOff ? 'Contour is off on this track: switch on' : 'Contour on · switch off';
     off.classList.toggle('is-off', !!t.auraOff);
     const bars = m === 'vel'
       ? c.notes.map(n => `<i class="${S.has(n) ? 'sel' : ''}" style="left:${n.s * e}px;height:${n.v * 100}%"></i>`)
@@ -285,7 +285,7 @@ L.ed = (() => {
         const near = c.notes.filter(n => Math.abs(n.s - x) * L.view.eppb < 7), pick = near.filter(n => S.has(n));
         (pick.length ? pick : near).forEach(n => {
           if (m === 'vel') n.v = v;
-          // right-click hands a note back: Aura forgets that change for it
+          // right-click hands a note back: Contour forgets that change for it
           else if (reset) { if (n.a) { delete n.a[m]; if (!Object.keys(n.a).length) delete n.a; } }
           else { n.a = n.a || {}; n.a[m] = AL[m].val(y); r.track.auraOff = false; }
           ch = true;

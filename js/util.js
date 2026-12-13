@@ -45,9 +45,11 @@ L.emit = (ev, a) => (listeners[ev] || []).forEach(f => f(a));
 L.gain = v => (v * 1.25) ** 2;
 L.db = g => g <= 0.0001 ? '-inf' : (20 * Math.log10(g)).toFixed(1);
 
-L.toast = (msg, hold = 3500) => {
+// act = { label, fn } adds a button, such as Undo
+L.toast = (msg, hold = 3500, act) => {
   const el = L.$('#status');
   el.textContent = msg;
+  if (act) { const b = document.createElement('button'); b.className = 'toast-act'; b.textContent = act.label; b.onclick = () => { el.textContent = ''; act.fn(); }; el.append(' ', b); }
   clearTimeout(L.toast.t);
   if (hold) L.toast.t = setTimeout(() => { el.textContent = ''; }, hold);
 };
