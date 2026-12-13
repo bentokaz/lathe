@@ -997,8 +997,13 @@ body:not(.snd-open) .lib-make { display: none; }
 #contour.ct-playing .ct-rest { display: none; }
 
 /* the tab button fills with the ramp when the song uses Contour */
-#tabs button.ct-has { background: var(--ember); color: var(--em-ink); }
-#tabs button.ct-has.on { background: var(--ember); box-shadow: inset 3px 0 0 var(--paper); }
+/* the Contour tab when the song uses Contour: like the other tabs, with its label in the ramp and a thin ramp outline;
+   filled with the ramp only while it is the open tab */
+#tabs button.ct-has { position: relative; }
+#tabs button.ct-has:not(.on)::before { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; background: linear-gradient(135deg, var(--em-1), var(--em-2), var(--em-3), var(--em-4)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+#tabs button.ct-has:not(.on) span { background: linear-gradient(90deg, var(--em-1), var(--em-2), var(--em-3)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+#tabs button.ct-has:not(.on) .ic { color: var(--em-2); }
+#tabs button.ct-has.on { background: var(--ember); color: var(--em-ink); }
 /* the badge by the song name */
 .br-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .br-name #pname { flex: 1; min-width: 0; }
