@@ -1013,6 +1013,15 @@ body:not(.snd-open) .lib-make { display: none; }
 .t-ct { display: inline-block; width: 14px; height: 11px; margin-right: 4px; vertical-align: -1px; background: linear-gradient(90deg, var(--em-1), var(--em-2), var(--em-3)); -webkit-mask: var(--ct-glyph) center / contain no-repeat; mask: var(--ct-glyph) center / contain no-repeat; }
 :root { --ct-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 14'%3E%3Cpath d='M1.5 12.5c2.5-.5 3-4.5 6-4.5s3.5 3 7 3.5M1.5 9c2.5-1 3.5-6.5 6.5-6.5S11.5 6 14.5 7' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"); }
 
+.ct-checks { border-top: 1px solid var(--paper-3); margin-top: 4px; padding-top: 2px; }
+.ct-checks summary { cursor: pointer; width: max-content; padding: 2px 0; }
+.ct-checks summary b { font-weight: 600; color: var(--em-3); letter-spacing: .06em; }
+.ct-chk { display: grid; gap: 4px; padding: 3px 0 4px; }
+.ct-chk p { font-size: 11px; font-weight: 300; line-height: 1.3; color: var(--ink-2); padding-left: 7px; border-left: 2px solid var(--em-2); }
+.ct-chk p[data-track] { cursor: pointer; }
+.ct-chk p[data-track]:hover { color: var(--ink); }
+.ct-chk p.ok, .ct-chk p.ct-room-p { border-left-color: var(--paper-3); color: var(--ink-4); }
+.ct-room { padding: 0 6px; height: 18px; font-size: 9.5px; margin-left: 4px; }
 .ge-ct { padding-left: 8px; border-left: 2px solid var(--em-2); }
 .toast-act { margin-left: 6px; padding: 1px 8px; vertical-align: baseline; }
 
@@ -1034,6 +1043,15 @@ body:not(.snd-open) .lib-make { display: none; }
 @media (max-width: 1100px) { .ct-tag { display: none; } }
 /* a short panel: the field gives way first, and the controls tighten so they all still fit */
 #contour { container: ct / size; }
+@container ct (max-height: 380px) {
+  .ct-row { padding: 1px 0; gap: 8px; }
+  .ct-mini { height: 22px; }
+  .ct-sw { height: 20px; }
+  .ct-str { padding: 3px 0 0; }
+  .ct-big { font-size: 24px; }
+  .ct-side .ct-levels { padding-top: 4px; gap: 2px; }
+  .ct-adv summary, .ct-checks summary { padding: 1px 0; }
+}
 @container ct (max-height: 300px) {
   .ct-name small { display: none; }
   .ct-row { padding: 1px 0; }

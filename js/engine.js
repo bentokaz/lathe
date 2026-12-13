@@ -428,11 +428,18 @@ L.engine = (() => {
 
   // Aura, level 3 of the mix: a note's own pan and tone go through a tiny panner and filter of its own, on the way into
   // its track (which then adds the track's automation and fader, levels 2 and 1). They let go when the note is over.
-  function noteChain(g, dest, A, until) {
+  function noteChain(g, dest, A, until, t0, t1) {
     let head = dest; const made = [];
     // Contour's volume is a true gain on the note, so it is the same number of dB on every instrument (velocity alone
     // barely moves some, like the sampled drums)
-    if (A.v && Math.abs(A.v - 1) > 0.005) { const v = g.ctx.createGain(); v.gain.value = A.v; v.connect(head); head = v; made.push(v); }
+    // a long bowed or blown note swells to its middle and fades (Contour's Phrasing)
+    const base = A.v || 1, sw = A.sw && t1 - t0 > 0.3 ? A.sw : 0;
+    if (Math.abs(base - 1) > 0.005 || sw) {
+      const v = g.ctx.createGain();
+      if (sw) { v.gain.setValueAtTime(base * (1 - 0.3 * sw), t0); v.gain.linearRampToValueAtTime(base * (1 + 0.25 * sw), t0 + (t1 - t0) * 0.45); v.gain.linearRampToValueAtTime(base * (1 - 0.35 * sw), t1); }
+      else v.gain.value = base;
+      v.connect(head); head = v; made.push(v);
+    }
     if (A.pan) { const p = g.ctx.createStereoPanner(); p.pan.value = A.pan; p.connect(head); head = p; made.push(p); }
     if (A.muf > 0.005) { const f = g.ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.5; f.frequency.value = MUF(A.muf); f.connect(head); head = f; made.push(f); }
     if (head === dest) return dest;
@@ -459,9 +466,9 @@ L.engine = (() => {
             if (nt.s >= cl || rel >= c.len || s < a || s >= b) continue;
             const A = L.contour ? L.contour.of(t, nt, g) : (!t.auraOff && nt.a), off = b2t(s + Math.min(nt.l, cl - nt.s, c.len - rel));
             const time = Math.max(0, b2t(s) + (st && st.get(nt) || 0) + (A && A.t || 0)), vel = nt.v;
-            const dest = A ? noteChain(g, n.in, A, off + 2) : n.in;
+            const dest = A ? noteChain(g, n.in, A, off + (A.l || 0) + 2, time, off + (A.l || 0)) : n.in;
             if (t.type === 'drums') drumHit(g, dest, t.inst, lane(nt.p), vel, time);
-            else voice(g, dest, t.inst, nt.p, vel, time).release(Math.max(time + 0.01, off + (A && A.t || 0)));
+            else voice(g, dest, t.inst, nt.p, vel, time).release(Math.max(time + 0.01, off + (A && A.t || 0) + (A && A.l || 0))); // A.l: legato, into the next note
             if (ducking && !t.mute) duckFrom(g, proj, t, nt, time);
           }
         }

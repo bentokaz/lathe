@@ -80,7 +80,7 @@ L.files = (() => {
       if (!drums) ev.push({ t: 0, o: 0, d: [0xc0 | ch, program(t)] });
       for (const c of t.clips) for (const n of notesOf(c)) {
         const key = drums ? DRUM_OUT[((n.p - 36) % L.DRUMS.length + L.DRUMS.length) % L.DRUMS.length] : n.p, vel = Math.max(1, Math.min(127, Math.round(n.v * ((!t.auraOff && n.a && n.a.v) || 1) * 127)));
-        ev.push({ t: tick(n.s), o: 1, d: [0x90 | ch, key, vel] }, { t: Math.max(tick(n.s) + 1, tick(n.s + n.l)), o: 0, d: [0x80 | ch, key, 0] });
+        ev.push({ t: tick(n.s), o: 1, d: [0x90 | ch, key, vel] }, { t: Math.max(tick(n.s) + 1, tick(n.s + n.l + ((!t.auraOff && n.a && n.a.l) || 0) * (L.project.bpm || 120) / 60)), o: 0, d: [0x80 | ch, key, 0] });
       }
       return chunk(ev);
     });

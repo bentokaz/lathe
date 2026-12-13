@@ -14,9 +14,30 @@ L.contour = (() => {
     { k: 'v', name: 'Volume', hint: 'High notes lift', tip: 'Higher notes a little louder and lower ones softer. Strong beats lean in and in-between notes step back. Phrases build to their peak and settle at the end. The tune in a chord sits over the inner notes. A repeated note is never played twice the same. Drums get accents that suit each drum.' },
     { k: 'pan', name: 'Pan', hint: 'Low left, high right', tip: 'Spreads notes across the stereo picture by pitch, low to the left and high to the right, like sitting in front of a piano or an ensemble. Chords spread a little wider.' },
     { k: 'muf', name: 'Tone', hint: 'Soft notes darker', tip: 'Softer and lower notes are a little darker, louder and higher ones brighter, as on a real instrument.' },
-    { k: 't', name: 'Timing', hint: 'Off-beats lay back', tip: 'A human feel: off-beats sit a few milliseconds late and chords roll up from the bottom note.' },
+    { k: 't', name: 'Timing', hint: 'Loose, like a player', tip: 'A human feel: every note a hair off the grid, off-beats a few milliseconds late, low instruments like the bass a touch behind, and chords that roll up from the bottom note instead of starting all at once.' },
+    { k: 'ph', name: 'Phrasing', hint: 'Legato and swells', tip: 'For bowed, blown and sung parts (strings, winds, brass, voices, pads): each note runs a little into the next, like a bow or a breath, instead of stopping short like a keyboard, and long notes swell and fade instead of holding flat. Rests stay rests.' },
   ];
-  const DEF = () => ({ v: true, pan: true, muf: true, t: false, amount: 0.6, amt: { v: 1, pan: 1, muf: 1, t: 1 } });
+  const DEF = () => ({ v: true, pan: true, muf: true, t: true, ph: true, amount: 0.6, amt: { v: 1, pan: 1, muf: 1, t: 1, ph: 1 } });
+  // ---------- instruments: family, playable range (MIDI notes), seat in the orchestra (pan) and how far back it sits (reverb) ----------
+  const FAMS = [
+    [/piccolo/, 'wind', 74, 108, 0, 0.26], [/flute|pan ?flute|recorder|whistle|ocarina|shakuhachi/, 'wind', 60, 98, -0.1, 0.25],
+    [/oboe|english horn/, 'wind', 52, 91, 0.05, 0.25], [/clarinet/, 'wind', 50, 94, -0.05, 0.25], [/bassoon/, 'wind', 34, 75, 0.12, 0.26], [/sax/, 'wind', 49, 81, 0.1, 0.22],
+    [/french horn|^horn/, 'brass', 34, 77, -0.25, 0.36], [/trumpet/, 'brass', 54, 86, 0.1, 0.3], [/trombone/, 'brass', 40, 72, 0.2, 0.32], [/tuba/, 'brass', 28, 58, 0.3, 0.32], [/brass/, 'brass', 34, 86, 0.15, 0.3],
+    [/timpani/, 'timp', 40, 57, 0, 0.4],
+    [/pizzicato/, 'pluck', 28, 100, -0.15, 0.2], [/harp/, 'pluck', 23, 103, -0.35, 0.24],
+    [/violin|fiddle/, 'strings', 55, 103, -0.3, 0.18], [/viola/, 'strings', 48, 88, -0.1, 0.2], [/cello/, 'strings', 36, 76, 0.25, 0.2], [/contrabass|double bass/, 'strings', 28, 67, 0.35, 0.2],
+    [/string|tremolo|orchestra/, 'strings', 28, 103, -0.12, 0.22],
+    [/choir|voice|aah|ooh|vox/, 'voice', 40, 84, 0, 0.3], [/pad|warm|sweep|halo/, 'pad', 0, 127, 0, 0.3], [/organ|accordion|harmonica/, 'organ', 0, 127, 0, 0.2],
+    [/bass/, 'bass', 28, 67, 0, 0.1], [/guitar|banjo|sitar|koto|shamisen|ukulele/, 'pluck', 40, 88, 0.15, 0.16], [/piano|keys|rhodes|clav|harpsi|celesta|glock|vibra|marimba|xylo|bell/, 'keys', 0, 127, 0, 0.17],
+  ];
+  const SUSTAIN = new Set(['strings', 'wind', 'brass', 'voice', 'pad', 'organ']), BREATH = new Set(['wind', 'brass', 'voice']);
+  function fam(t) {
+    if (t.type === 'drums') return { f: 'drums', lo: 0, hi: 127, seat: 0, room: 0.12 };
+    const name = ((t.inst && t.inst.preset) || t.name || '').toLowerCase(), hit = FAMS.find(([re]) => re.test(name));
+    const r = hit ? { f: hit[1], lo: hit[2], hi: hit[3], seat: hit[4], room: hit[5] } : { f: 'synth', lo: 0, hi: 127, seat: 0, room: 0.2 };
+    if (/solo|lead|melody/.test((t.name || '').toLowerCase())) { r.seat = 0; r.room = Math.min(r.room, 0.15); r.solo = true; }
+    return r;
+  }
   // the ember ramp: 0 = gold, 1 = plum
   const EMBER = [[255, 194, 75], [255, 107, 74], [232, 69, 124], [107, 46, 122]];
   const ember = u => { u = clamp(u, 0, 1) * 3; const i = Math.min(2, Math.floor(u)), f = u - i, a = EMBER[i], b = EMBER[i + 1]; return [0, 1, 2].map(k => Math.round(a[k] + (b[k] - a[k]) * f)); };
@@ -36,12 +57,13 @@ L.contour = (() => {
     const phrases = []; let cur = [], end = -Infinity;
     for (const n of notes) { if (n.s - end >= 1 && cur.length) { phrases.push(cur); cur = []; } cur.push(n); end = Math.max(end, n.s + n.l); }
     if (cur.length) phrases.push(cur);
-    const arc = new Map(), last = new Set();
+    const arc = new Map(), last = new Set(), first = new Set(), F = fam(t), spb = 60 / (p().bpm || 120);
     for (const ph of phrases) {
       const a = ph[0].s, b = ph[ph.length - 1].s, span = Math.max(b - a, 1e-6);
       const top = ph.reduce((m, n) => n.p > m.p ? n : m, ph[0]), peak = ph.length > 2 ? (top.s - a) / span : 0.6;
       for (const n of ph) { const x = (n.s - a) / span, d = x <= peak ? (peak ? x / peak : 1) : (1 - peak ? (1 - x) / (1 - peak) : 1); arc.set(n, ph.length > 2 ? d * 1.6 - 0.8 : 0); }
       if (ph.length > 2) for (const n of group.get(Math.round(ph[ph.length - 1].s * 50))) last.add(n);
+      for (const n of group.get(Math.round(ph[0].s * 50))) first.add(n);
     }
     let prev = null, rep = 0;
     notes.forEach((n, i) => {
@@ -61,35 +83,45 @@ L.contour = (() => {
         db += metre * 0.8;
         db += arc.get(n) || 0;
         if (last.has(n) && n.l < 2) db -= 1;
+        if (first.has(n)) db += 0.9; // a phrase starts with a lean
+        const nx = notes[i + 1]; if (nx && !last.has(n) && nx.s - (n.s + n.l) >= 0.5) db -= 0.6; // softer going into a rest
         if (n.l >= 2) db += 0.8; else if (n.l <= 0.25) db -= 0.8;
         const ch = group.get(Math.round(n.s * 50));
         if (ch.length > 1) { const ps = ch.map(x => x.p), hi = Math.max(...ps), lo = Math.min(...ps); db += n.p === hi ? 1.2 : n.p === lo ? 0.4 : -1.5; }
         rep = prev && prev.p === n.p ? rep + 1 : 0;
-        if (rep % 2 === 1) db -= 0.7;
+        db += [0, -0.9, 0.4][rep % 3]; // a repeated note is never struck the same way twice
       }
       db += noise(seed) * 0.6;
       const a = n.a ? { ...n.a } : {};
       // the rules above are in the scale of a gentle player; Contour plays it out about twice as wide, up to 9 dB either way
       if (opts.v) a.v = +(10 ** (clamp(db * 2.2 * A('v'), -9, 9) / 20)).toFixed(3); else delete a.v;
       if (opts.pan && !drums) {
-        const ch = group.get(Math.round(n.s * 50)), wide = ch.length > 1 ? 1.25 : 1;
-        a.pan = +clamp(((n.p - centre) / 24 * 0.45 * wide + noise(seed + 'p') * 0.04) * A('pan'), -0.6, 0.6).toFixed(3);
+        const ch = group.get(Math.round(n.s * 50)), wide = ch.length > 1 ? 1.25 : 1, spread = F.f === 'keys' || F.f === 'synth' || F.f === 'pluck' ? 0.45 : 0.15;
+        a.pan = +clamp((F.seat + (n.p - centre) / 24 * spread * wide + noise(seed + 'p') * 0.04) * A('pan'), -0.7, 0.7).toFixed(3);
       } else delete a.pan;
       if (opts.muf) a.muf = +clamp((0.1 - db * 0.035 + (centre - n.p) / 48 * 0.15 + (drums ? 0 : 0.02)) * A('muf'), 0, 0.35).toFixed(3); else delete a.muf;
       if (opts.t) {
         let s = on(0.5) ? 0.008 : on(0.25) || on(0.75) ? 0.004 : 0;
         const ch = group.get(Math.round(n.s * 50));
         if (!drums && ch.length > 1) { const sorted = ch.map(x => x.p).sort((x, y) => x - y); s += sorted.indexOf(n.p) * 0.005; }
-        s += noise(seed + 't') * 0.004;
+        s += noise(seed + 't') * spb / 64; // about a 64th of a beat either way
+        if (F.f === 'bass' || (!drums && centre < 48)) s += 0.006; // low instruments sit a touch behind
         a.t = +clamp(s * A('t'), -0.025, 0.03).toFixed(4);
       } else delete a.t;
+      if (opts.ph && SUSTAIN.has(F.f)) {
+        // legato: run into the next note (not the same pitch, and not across a rest) by about 50 ms
+        const nx = notes.slice(i + 1).find(x => x.s > n.s + 0.01), gap = nx ? nx.s - (n.s + n.l) : 9;
+        if (nx && nx.p !== n.p && gap > -0.05 && gap < 0.5) a.l = +clamp((gap * spb + 0.05) * A('ph'), 0, 0.6).toFixed(3); else delete a.l;
+        if (n.l >= 1.5) a.sw = +clamp((n.l - 1) / 3, 0.3, 1).toFixed(2) * Math.min(1, A('ph') / 0.6); else delete a.sw;
+        if (a.sw) a.sw = +clamp(a.sw, 0, 1).toFixed(2);
+      } else { delete a.l; delete a.sw; }
       out.set(n, Object.keys(a).length ? a : null);
       prev = n;
     });
     return notes.length;
   }
   // how much Contour changed a note, 0..1
-  const change = a => !a ? 0 : clamp((a.v ? Math.abs(20 * Math.log10(a.v)) / 6 : 0) * 0.6 + (a.pan ? Math.abs(a.pan) / 0.5 : 0) * 0.2 + (a.muf ? a.muf / 0.3 : 0) * 0.15 + (a.t ? Math.abs(a.t) / 0.02 : 0) * 0.15, 0, 1);
+  const change = a => !a ? 0 : clamp((a.v ? Math.abs(20 * Math.log10(a.v)) / 6 : 0) * 0.6 + (a.pan ? Math.abs(a.pan) / 0.5 : 0) * 0.2 + (a.muf ? a.muf / 0.3 : 0) * 0.15 + (a.t ? Math.abs(a.t) / 0.02 : 0) * 0.15 + (a.l ? 0.1 : 0) + (a.sw || 0) * 0.15, 0, 1);
 
   // ---------- state ----------
   const S = { scope: 'clips', only: false, bypass: false, hold: false, live: true, visible: false, preview: new Map(), drawn: new Set() };
@@ -98,6 +130,7 @@ L.contour = (() => {
   function prefs() {
     const t = selTrack(), P = t && t.type !== 'audio' ? (t.auraPrefs ||= JSON.parse(JSON.stringify(p().auraPrefs || DEF()))) : (p().auraPrefs ||= DEF());
     P.amt ||= { v: 1, pan: 1, muf: 1, t: 1 };
+    P.amt.ph ??= 1; P.ph ??= true; // songs from before Phrasing existed
     return P;
   }
   const kindsOn = P => KINDS.some(({ k }) => P[k]);
@@ -187,6 +220,7 @@ L.contour = (() => {
       <div class="ct-levels" title="The three levels of the mix, each on top of the one before">
           ${['Track volume', 'Automation', 'Contour'].map((n, i) => `<div class="ct-layer${i === 2 ? ' me' : ''}"><span>${n}</span><i><b></b></i></div>`).join('')}
       </div>
+      <details class="ct-checks"><summary class="lbl">Song checks <b></b></summary><div class="ct-chk"></div></details>
     </div>`;
   const q = s => host.querySelector(s), qa = s => [...host.querySelectorAll(s)];
   const field = q('.ct-field canvas'), fx = field.getContext('2d');
@@ -242,7 +276,7 @@ L.contour = (() => {
   }
   function refresh(pulse) {
     if (!S.visible || !p()) return;
-    compute(); terrain(); minis(); sync(); redrawClips(pulse); kick();
+    compute(); terrain(); minis(); sync(); showChecks(); redrawClips(pulse); kick();
   }
   const changed = () => { S.live = true; hideCount(); q('[data-a="undo"]').hidden = true; refresh(true); };
 
@@ -458,7 +492,7 @@ L.contour = (() => {
     const P = prefs(), list = pts.slice().sort((a, b) => a.b - b.b);
     const t0 = list.length ? list[0].b : 0, t1 = list.length ? Math.max(t0 + 0.25, list[list.length - 1].b) : 1;
     const ink = getComputedStyle(host).getPropertyValue('--ink').trim() || '#000';
-    const VAL = { v: a => a.v ? 20 * Math.log10(a.v) / 9 : 0, pan: a => (a.pan || 0) / 0.6, muf: a => 1 - (a.muf || 0) / 0.35 * 2, t: a => -(a.t || 0) / 0.025 };
+    const VAL = { v: a => a.v ? 20 * Math.log10(a.v) / 9 : 0, pan: a => (a.pan || 0) / 0.6, muf: a => 1 - (a.muf || 0) / 0.35 * 2, t: a => -(a.t || 0) / 0.025, ph: a => (a.sw || 0) * 0.6 + (a.l ? Math.min(1, a.l / 0.25) * 0.4 : 0) };
     qa('.ct-mini').forEach(cv => {
       const dpr = Math.min(2, devicePixelRatio || 1), w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
       if (!w || !h) return;
@@ -526,11 +560,65 @@ L.contour = (() => {
     L.engine.toggle(); sync(); kick();
   }
 
+  // ---------- song checks: what makes a part sound played, beyond each note ----------
+  const NOTE = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'], nn = m => NOTE[m % 12] + (Math.floor(m / 12) - 1);
+  const bar = b => Math.floor(b / 4) + 1, bars = (a, b) => a === b ? `bar ${a}` : `bars ${a}–${b}`;
+  function checks() {
+    const out = [], ts = p().tracks.filter(t => t.type !== 'audio' && t.clips.some(c => c.notes && c.notes.length));
+    const all = t => t.clips.flatMap(c => (c.notes || []).map(n => ({ ...n, b: c.start + n.s }))).sort((a, b) => a.b - b.b);
+    for (const t of ts) {
+      const F = fam(t), ns = all(t); if (t.type === 'drums') continue;
+      // in range
+      const lo = ns.filter(n => n.p < F.lo), hi = ns.filter(n => n.p > F.hi);
+      if (lo.length) out.push({ t, msg: `${t.name}: ${lo.length} note${lo.length > 1 ? 's' : ''} below what the instrument can play (lowest ${nn(Math.min(...lo.map(n => n.p)))}, its lowest is ${nn(F.lo)})` });
+      if (hi.length) out.push({ t, msg: `${t.name}: ${hi.length} note${hi.length > 1 ? 's' : ''} above what the instrument can play (highest ${nn(Math.max(...hi.map(n => n.p)))}, its highest is ${nn(F.hi)})` });
+      // room to breathe
+      if (BREATH.has(F.f)) {
+        let s0 = null, end = -1;
+        for (const n of ns.concat([{ b: 1e9, l: 0 }])) {
+          if (s0 === null) s0 = n.b;
+          if (n.b - end >= 0.5 && end > 0) { if (end - s0 > 10) { out.push({ t, msg: `${t.name}: no place to breathe in ${bars(bar(s0), bar(end - 0.01))}. Leave a short rest every few bars` }); } s0 = n.b; }
+          end = Math.max(end, n.b + n.l);
+        }
+      }
+      // all the same velocity
+      if (ns.length > 8 && new Set(ns.map(n => n.v.toFixed(2))).size === 1 && !ns.some(n => n.a && n.a.v)) out.push({ t, msg: `${t.name}: every note has the same velocity. Contour's Volume shape gives each its own` });
+    }
+    // two instruments on the exact same line
+    for (let i = 0; i < ts.length; i++) for (let j = i + 1; j < ts.length; j++) {
+      if (ts[i].type === 'drums' || ts[j].type === 'drums') continue;
+      const A = all(ts[i]), B = new Set(all(ts[j]).map(n => Math.round(n.b * 8) + ':' + n.p % 12)), per = new Map();
+      for (const n of A) { const k = bar(n.b), e = per.get(k) || [0, 0]; e[0]++; if (B.has(Math.round(n.b * 8) + ':' + n.p % 12)) e[1]++; per.set(k, e); }
+      const same = [...per].filter(([, [n, m]]) => n >= 3 && m / n >= 0.9).map(([k]) => k).sort((a, b) => a - b);
+      if (same.length >= 2) out.push({ t: ts[i], msg: `${ts[i].name} and ${ts[j].name} play the same line in ${bars(same[0], same[same.length - 1])}. Fine if that is the point; otherwise give one of them a harmony or a rest` });
+    }
+    // one room
+    const rv = ts.filter(t => t.fx && t.fx.reverb && t.fx.reverb.on), sizes = new Set(rv.map(t => (+t.fx.reverb.size).toFixed(1)));
+    if (ts.length > 1 && (sizes.size > 1 || rv.length < ts.length)) out.push({ room: true, msg: rv.length < ts.length ? `${ts.length - rv.length} of ${ts.length} tracks have no reverb, so they sound like separate recordings` : `The tracks use ${sizes.size} different reverb sizes, so they sound like separate recordings pasted together` });
+    return out;
+  }
+  function showChecks() {
+    const list = checks(), box = q('.ct-chk');
+    q('.ct-checks summary b').textContent = list.length ? `(${list.length})` : '· all good';
+    box.innerHTML = (list.length ? list.map(c => `<p${c.t ? ` data-track="${c.t.id}"` : ''}>${esc(c.msg)}${c.room ? ' <button class="ct-room">One room</button>' : ''}</p>`).join('') : '<p class="ok">Nothing to fix: parts in range, room to breathe, one shared room.</p>')
+      + (list.some(c => c.room) ? '' : '<p class="ct-room-p"><button class="ct-room">One room</button> puts every track in the same 2.2 s room, nearer or further back</p>');
+  }
+  // every track in the same room: one size; only the amount differs, more for instruments that sit further back
+  function oneRoom() {
+    const ts = p().tracks.filter(t => t.fx && t.fx.reverb);
+    for (const t of ts) Object.assign(t.fx.reverb, { on: true, size: 2.2, mix: fam(t).room });
+    L.commit();
+    L.toast(`${ts.length} tracks now share one 2.2 s room`, 8000, { label: 'Undo', fn: () => L.undo() });
+  }
+
   // ---------- events ----------
   host.addEventListener('click', e => {
     const sw = e.target.closest('.ct-sw'), seg = e.target.closest('[data-s]'), a = e.target.closest('[data-a]')?.dataset.a;
     if (sw) { const P = prefs(); P[sw.dataset.k] = !P[sw.dataset.k]; if (pts.length) ripple(pts[Math.floor(pts.length / 2)]); changed(); return; }
     if (seg && !seg.disabled) { S.scope = seg.dataset.s; changed(); return; }
+    if (e.target.closest('.ct-room')) { oneRoom(); return; }
+    const chk = e.target.closest('.ct-chk p[data-track]');
+    if (chk) { L.sel.track = chk.dataset.track; L.sel.clip = null; L.commit(); return; }
     if (a === 'go') apply();
     else if (a === 'remove') remove();
     else if (a === 'undo') undo();
