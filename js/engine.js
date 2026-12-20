@@ -180,13 +180,13 @@ L.engine = (() => {
 
   // Sampled instrument voice: nearest decoded note, repitched.
   function sampVoice(g, dest, I, pitch, vel, t) {
-    const hit = L.lib.sample(I.sf, pitch, I.font);
+    const hit = L.lib.sample(I.sf, pitch, I.font, vel);
     if (!hit) return { release() {}, kill() {} };
     const c = g.ctx, s = c.createBufferSource(), tone = c.createBiquadFilter(), amp = c.createGain(), r = I.r ?? 0.3, a = I.a ?? 0.004;
     s.buffer = hit.buf; s.playbackRate.value = 2 ** ((pitch - hit.base) / 12);
     if (hit.loop) { s.loop = true; s.loopStart = hit.loop[0]; s.loopEnd = hit.loop[1]; }
     // softer notes are also duller, as on a real instrument
-    tone.type = 'lowpass'; tone.Q.value = 0; tone.frequency.value = 700 + vel * vel * 17000;
+    tone.type = 'lowpass'; tone.Q.value = 0; tone.frequency.value = hit.layered ? 6000 + vel * 14000 : 700 + vel * vel * 17000; // recordings of soft playing are dull enough already
     amp.gain.setValueAtTime(0, t);
     amp.gain.linearRampToValueAtTime(vel * hit.norm * (I.gain ?? 1), t + a);
     s.connect(tone).connect(amp).connect(dest); s.start(t, hit.lead); bendOn(dest, s);

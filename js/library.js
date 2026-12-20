@@ -75,11 +75,13 @@ L.lib = (() => {
     ['Soft synth keys', 'synth:Keys', { cut: 2200, r: 0.6 }, { chorus: { rate: 0.5, depth: 0.5, mix: 0.4 }, reverb: { size: 2.4, mix: 0.25 } }],
     ['Surf organ', 'gm:rock_organ', {}, { eq: { low: -2, mid: 2, high: 3 }, reverb: { size: 1.6, mix: 0.3 } }],
   ];
-  const nice = n => { if (choirOf(n)) return choirOf(n)[0]; const s = n.replace(/^(lead|pad|fx)_\d_/, '').replace(/_+/g, ' '); return s[0].toUpperCase() + s.slice(1); };
+  const vscoOf = name => (name && name.startsWith('vs:') && L.VSCO[name.slice(3)]) || null;
+  const nice = n => { if (vscoOf(n)) return vscoOf(n).label; if (choirOf(n)) return choirOf(n)[0]; const s = n.replace(/^(lead|pad|fx)_\d_/, '').replace(/_+/g, ' '); return s[0].toUpperCase() + s.slice(1); };
 
   const ALL = [
     { name: 'Guitars, ukulele and plucked strings', items: PLUCKS.map(([label, pluck, strum, r]) => ({ kind: 'pluck', label, pluck, strum, r })) },
     { name: 'Built-in synth', items: Object.keys(L.PRESETS).map(k => ({ kind: 'synth', label: k })) },
+    { name: 'Orchestra recordings (VSCO 2)', items: Object.entries(L.VSCO).map(([k, v]) => ({ kind: 'gm', name: 'vs:' + k, label: v.label, tag: v.tag })) },
     { name: 'Recorded choirs', items: CHOIRS.map(([label, dir, , tag]) => ({ kind: 'gm', name: 'mt:' + dir, label, tag })) },
     { name: 'Indie, dream pop, surf and ambient', items: COMBOS.map(([label, base, inst, fx]) => ({ kind: 'combo', label, base, inst, fx })) },
     { name: 'Drum kits', items: KITS.map(([label, tune, decay]) => ({ kind: 'kit', label, tune, decay })) },
@@ -98,7 +100,7 @@ L.lib = (() => {
   //  loop  [start, end] seconds for notes that are still sounding when the recording stops, so they can be held;
   //        the loop is a whole number of pitch periods long and crossfaded, so it does not click or bump
   //  loud  RMS of the first 0.6 s, used to bring every instrument to the same level
-  function prep(b, p) {
+  function prep(b, p, hold = true) {
     const sr = b.sampleRate, n = b.length, d0 = b.getChannelData(0);
     let pk = 0;
     for (let i = 0; i < n; i++) { const v = Math.abs(d0[i]); if (v > pk) pk = v; }
@@ -109,7 +111,7 @@ L.lib = (() => {
     const rms = (a, z) => { a = Math.floor(a); z = Math.min(n, Math.floor(z)); let s = 0; for (let i = a; i < z; i++) s += d0[i] * d0[i]; return Math.sqrt(s / Math.max(1, z - a)); };
     const mid = rms(n * 0.4, n * 0.5), end = rms(n * 0.88, n * 0.98);
     let loop = null;
-    if (end > mid * 0.5 && end > pk * 0.08) {
+    if (hold && end > mid * 0.5 && end > pk * 0.08) {
       const per = sr / (440 * 2 ** ((p - 69) / 12)), a = Math.floor(n * 0.35), z = a + Math.round(Math.round(n * 0.55 / per) * per);
       const X = Math.min(Math.floor(sr * 0.2), a - lead - 1);
       if (X > 64 && z < n) {
@@ -145,7 +147,7 @@ L.lib = (() => {
     L.emit('loading', ++pending);
     s.promise = (async () => {
       try {
-        if (choirOf(name)) await loadChoir(s, choirOf(name)); else {
+        if (vscoOf(name)) await loadVsco(s, name); else if (choirOf(name)) await loadChoir(s, choirOf(name)); else {
         let res = null;
         const first = fontOf(name, font);
         for (const f of [first, ...FONTS.filter(x => x !== first)]) { try { res = await fetch(HOST + f + name + '-mp3.js'); if (res.ok) break; } catch { res = null; } }
@@ -162,7 +164,7 @@ L.lib = (() => {
         if (!s.bufs.size) throw new Error('no samples');
         s.keys = [...s.bufs.keys()].sort((a, b) => a - b);
         const louds = [...s.meta.values()].map(m => m.loud).sort((a, b) => a - b);
-        s.norm = L.clamp(0.05 / (louds[louds.length >> 1] || 0.05), 0.25, 6);
+        s.norm = L.clamp(0.05 / (louds[louds.length >> 1] || 0.05), 0.25, 6); if (vscoOf(name)) s.norm *= vscoOf(name).gain;
         s.ready = true;
         render();
         return true;
@@ -190,11 +192,34 @@ L.lib = (() => {
       } catch { /* one missing note is filled by its neighbours */ }
     }));
   }
-  function sample(name, pitch, font) {
+  // VSCO: several strengths of playing per note, and sometimes two takes of the same note
+  async function loadVsco(s, name) {
+    const V = vscoOf(name), dir = 'samples/vsco/' + name.slice(3) + '/';
+    s.layers = V.layers; s.takes = new Map(); // pitch -> [strength] -> takes
+    await Promise.all(V.files.split(' ').map(async f => {
+      const [, p, l] = /^(\d+)-(\d)/.exec(f).map(Number);
+      try {
+        const res = await fetch(dir + f + '.mp3'); if (!res.ok) return;
+        const b = await L.engine.decode(await res.arrayBuffer()), meta = prep(b, p, V.held);
+        if (!meta) return;
+        if (!s.takes.has(p)) s.takes.set(p, []);
+        const at = s.takes.get(p); (at[l] ||= []).push({ buf: b, ...meta });
+        if (!s.bufs.has(p) || l === V.layers - 1) { s.bufs.set(p, b); s.meta.set(p, meta); } // the level is set from the strongest
+      } catch { /* one missing note is filled by its neighbours */ }
+    }));
+  }
+  let takeNo = 0;
+  function sample(name, pitch, font, vel = 0.8) {
     const s = sets.get(keyOf(name, font));
     if (!s || !s.ready) { load(name, font); return null; }
     let base = s.keys[0];
     for (const k of s.keys) if (Math.abs(k - pitch) < Math.abs(base - pitch)) base = k;
+    if (s.takes) {
+      // a soft note plays a recording of soft playing, not the loud one turned down
+      const at = s.takes.get(base), want = s.layers === 3 ? (vel < 0.45 ? 0 : vel < 0.75 ? 1 : 2) : s.layers === 2 ? (vel < 0.6 ? 0 : 1) : 0;
+      let set = null; for (let d = 0; d < s.layers && !set; d++) set = at[want - d] || at[want + d];
+      return { base, norm: s.norm, layered: s.layers > 1, ...set[takeNo++ % set.length] };
+    }
     return { buf: s.bufs.get(base), base, norm: s.norm, ...s.meta.get(base) };
   }
   // ---------- recorded drum kit ----------
@@ -277,6 +302,7 @@ L.lib = (() => {
       for (const [k, v] of Object.entries(it.fx)) Object.assign(t.fx[k], v, { on: true });
     }
     else if (it.kind === 'pluck') { t.inst = { preset: it.label, pluck: { ...it.pluck }, strum: it.strum, r: it.r, gain: 1 }; if (!t.fx.reverb.on) Object.assign(t.fx.reverb, { on: true, size: 1.4, mix: 0.12 }); }
+    else if (vscoOf(it.name)) { t.inst = { preset: it.label, sf: it.name, gain: 1, r: vscoOf(it.name).r, strum: /harp/.test(it.name) ? 0.02 : 0 }; if (!t.fx.reverb.on) Object.assign(t.fx.reverb, { on: true, size: 2.2, mix: 0.2 }); }
     else if (choirOf(it.name)) { t.inst = { preset: it.label, sf: it.name, gain: 1, r: 0.7, strum: 0 }; if (!t.fx.reverb.on) Object.assign(t.fx.reverb, { on: true, size: 2.8, mix: 0.24 }); }
     else { t.inst = { preset: it.label, sf: it.name, gain: 1, r: 0.3, strum: /guitar|banjo|shamisen|koto|sitar|harp/.test(it.name) ? 0.016 : 0 }; if (!t.fx.reverb.on) Object.assign(t.fx.reverb, { on: true, size: 1.6, mix: 0.14 }); }
   }
@@ -307,5 +333,5 @@ L.lib = (() => {
     else if (b) pick(ALL.flatMap(x => x.items).find(it => it.kind === b.dataset.k && it.label === b.dataset.l && (it.name || '') === (b.dataset.n || '')));
   });
 
-  return { render, sample, ensure, ready, load, byKey, apply, drum, acoustic, loadKit, choir: n => !!choirOf(n), TOTAL, names: () => GM.flatMap(g => g[1].split(' ')), base: BASE };
+  return { render, sample, ensure, ready, load, byKey, apply, drum, acoustic, loadKit, choir: n => !!choirOf(n), vsco: vscoOf, TOTAL, names: () => GM.flatMap(g => g[1].split(' ')), base: BASE };
 })();
