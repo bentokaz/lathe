@@ -83,7 +83,7 @@ L.lib = (() => {
     { name: 'Guitars, ukulele and plucked strings', items: PLUCKS.map(([label, pluck, strum, r]) => ({ kind: 'pluck', label, pluck, strum, r })) },
     { name: 'Built-in synth', items: Object.keys(L.PRESETS).map(k => ({ kind: 'synth', label: k })) },
     { name: 'Orchestra recordings (VSCO 2)', items: Object.entries(L.VSCO).map(([k, v]) => ({ kind: 'gm', name: 'vs:' + k, label: v.label, tag: v.tag })) },
-    { name: 'Swedish folk', items: [{ kind: 'gm', name: L.nyckel.name, label: L.nyckel.label, tag: 'keyed fiddle, modelled' }] },
+    { name: 'Swedish folk', items: [{ kind: 'gm', name: L.nyckel.name, label: L.nyckel.label, tag: 'keyed fiddle' }] },
     { name: 'Recorded choirs', items: CHOIRS.map(([label, dir, , tag]) => ({ kind: 'gm', name: 'mt:' + dir, label, tag })) },
     { name: 'Indie, dream pop, surf and ambient', items: COMBOS.map(([label, base, inst, fx]) => ({ kind: 'combo', label, base, inst, fx })) },
     { name: 'Drum kits', items: KITS.map(([label, tune, decay]) => ({ kind: 'kit', label, tune, decay })) },
@@ -150,7 +150,7 @@ L.lib = (() => {
     s.promise = (async () => {
       try {
         if (vscoOf(name)) await loadVsco(s, name);
-        else if (isNyckel(name)) await L.nyckel.build((p, m) => { const meta = prep(m.buf, p); if (meta) { s.bufs.set(p, m.buf); s.meta.set(p, { ...meta, ring: m.ring }); } });
+        else if (isNyckel(name)) await loadNyckel(s);
         else if (choirOf(name)) await loadChoir(s, choirOf(name)); else {
         let res = null;
         const first = fontOf(name, font);
@@ -180,6 +180,17 @@ L.lib = (() => {
     })();
     s.promise.finally(() => L.emit('loading', --pending));
     return s.promise;
+  }
+  // the nyckelharpa is made from the violin recordings
+  async function loadNyckel(s) {
+    const notes = [...new Set(L.VSCO.solo_violin.files.split(' ').map(f => parseInt(f, 10)))];
+    s.layers = 2; s.takes = new Map();
+    await L.nyckel.build(async (p, l) => { const r = await fetch(`samples/vsco/solo_violin/${p}-${l}.mp3`); return r.ok ? L.engine.decode(await r.arrayBuffer()) : null; }, notes, (p, l, m) => {
+      const meta = prep(m.buf, p); if (!meta) return;
+      if (!s.takes.has(p)) s.takes.set(p, []);
+      s.takes.get(p)[l] = [{ buf: m.buf, ring: m.ring, ...meta }];
+      if (!s.bufs.has(p) || l) { s.bufs.set(p, m.buf); s.meta.set(p, meta); }
+    });
   }
   // every other note of the choir (a voice moved more than a semitone starts to sound like a cartoon)
   async function loadChoir(s, [, dir, up]) {
@@ -288,7 +299,7 @@ L.lib = (() => {
     const items = query ? CATS.flatMap(c => c.items.filter(it => (it.label + ' ' + c.name).toLowerCase().includes(query))) : CATS[cat].items;
     const head = query ? `${items.length} match${items.length === 1 ? '' : 'es'}` : CATS[cat].name;
     const k0 = CATS[cat].items[0].kind, place = !query && (k0 === 'sfx' || k0 === 'loop');
-    host.querySelector('.lib-head').innerHTML = place ? `<h2>${head}</h2><p>Click one to put it in the song at the playhead (bar ${Math.floor(L.pos / 4) + 1}). Build-ups and fills <b>end</b> at the playhead, so put it where the drop lands. ${k0 === 'sfx' ? 'Effects are made to fit your tempo. Need something else, like a door, a crowd or rain? Use <b>Find any sound effect</b>.' : 'Loops use the kit on your drum track, and you can change any hit in the Editor.'}</p>` : `<h2>${head}</h2><p>${!query && isNyckel(CATS[cat].items[0].name) ? 'The Swedish keyed fiddle, with strings that ring on after each note. Made in your browser, which takes a few seconds the first time.' : CATS[cat].items[0].kind === 'gm' || query ? ' Sampled instruments download on first use and come with a touch of reverb.' : ''}</p>`;
+    host.querySelector('.lib-head').innerHTML = place ? `<h2>${head}</h2><p>Click one to put it in the song at the playhead (bar ${Math.floor(L.pos / 4) + 1}). Build-ups and fills <b>end</b> at the playhead, so put it where the drop lands. ${k0 === 'sfx' ? 'Effects are made to fit your tempo. Need something else, like a door, a crowd or rain? Use <b>Find any sound effect</b>.' : 'Loops use the kit on your drum track, and you can change any hit in the Editor.'}</p>` : `<h2>${head}</h2><p>${!query && isNyckel(CATS[cat].items[0].name) ? 'The Swedish keyed fiddle, with strings that ring on after each note. Made from recordings of a real violin, which takes a few seconds the first time.' : CATS[cat].items[0].kind === 'gm' || query ? ' Sampled instruments download on first use and come with a touch of reverb.' : ''}</p>`;
     host.querySelector('.lib-list').innerHTML = items.length ? items.map(it => {
       const s = it.kind === 'gm' && sets.get(keyOf(it.name)), tag = it.kind === 'gm' ? (s ? (s.ready ? 'loaded' : 'loading') : it.tag || 'sampled') : it.kind === 'kit' ? (ACOUSTIC[it.label] ? 'recorded kit' : 'drum machine') : it.kind === 'sfx' ? (it.lead ? 'build-up' : 'effect') : it.kind === 'loop' ? (it.lead ? 'fill' : (it.bars || 1) >= 1 ? `${it.bars || 1} bar loop` : 'hit') : it.kind === 'pluck' ? 'modelled' : it.kind === 'combo' ? 'with effects' : 'synth';
       return `<button class="${isCur(it, I) ? 'cur' : ''}" data-k="${it.kind}" data-l="${esc(it.label)}"${it.name ? ` data-n="${it.name}"` : ''}><span>${esc(it.label)}</span><small>${tag}</small></button>`;

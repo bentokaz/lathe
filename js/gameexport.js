@@ -38,7 +38,7 @@ L.gameExport = (() => {
     if (I.zones) return `"${I.smpName || I.preset}", an instrument made from ${I.zones.length} recorded note${I.zones.length > 1 ? 's' : ''}`;
     if (I.smp) return `sampler playing "${I.smpName || 'a recording'}"`;
     if (I.pluck) return `modelled plucked string "${I.preset}"`;
-    if (L.lib.isNyckel(I.sf)) return 'modelled nyckelharpa (Swedish keyed fiddle)';
+    if (L.lib.isNyckel(I.sf)) return 'nyckelharpa (Swedish keyed fiddle, made from violin recordings)';
     if (I.sf) return `sampled instrument "${I.preset}"`;
     return `built-in synth "${I.preset}"`;
   }

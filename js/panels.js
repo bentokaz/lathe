@@ -84,7 +84,7 @@ L.panels = (() => {
     } else if (t.type === 'synth' && t.inst.sf && L.lib.choir(t.inst.sf)) {
       inst = `${sound}<p class="i-note">Real singers, recorded one note at a time on Mellotron tape. Long notes hold for as long as you like.</p>${SAMPLED.slice(0, 3).map(d => row(t, d)).join('')}`;
     } else if (t.type === 'synth' && L.lib.isNyckel(t.inst.sf)) {
-      inst = `${sound}<p class="i-note">The Swedish keyed fiddle, modelled. It is bowed, with keys instead of fingers on the strings, and twelve more strings ring along and carry on after each note. Its range is C3 to A6; it loves drones and tunes in C, D, G and A.</p>${SAMPLED.map(d => row(t, d)).join('')}`;
+      inst = `${sound}<p class="i-note">The Swedish keyed fiddle, made from recordings of a real violin. It is bowed, with keys instead of fingers on the strings, and twelve more strings ring along and carry on after each note. Its range is C3 to A6, and soft and strong playing are separate recordings. It loves drones and tunes in C, D, G and A.</p>${SAMPLED.map(d => row(t, d)).join('')}`;
     } else if (t.type === 'synth' && L.lib.vsco(t.inst.sf)) {
       const V = L.lib.vsco(t.inst.sf);
       inst = `${sound}<p class="i-note">Real recordings from the VSCO 2 orchestra.${V.layers > 1 ? ' Soft notes play a recording of soft playing, loud notes a loud one, so change the velocity to change the tone.' : ''}${V.held ? ' Long notes hold for as long as you like.' : ''}</p>${SAMPLED.map(d => row(t, d)).join('')}`;
