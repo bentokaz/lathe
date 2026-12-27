@@ -51,6 +51,7 @@ L.files = (() => {
   const SYNTH_PROG = { Keys: 4, Bass: 38, Lead: 81, Pad: 89, Pluck: 45, Organ: 16, Sub: 38, Glass: 98, Strings: 50, Brass: 62, Bell: 14, Acid: 87, Reese: 38, Chip: 80, Whistle: 78, Stab: 81 };
   function program(t) {
     const I = t.inst || {};
+    if (L.lib.isNyckel(I.sf)) return 110; // General MIDI has no nyckelharpa; a fiddle is nearest
     if (L.lib.vsco(I.sf)) return L.lib.vsco(I.sf).prog;
     if (I.sf) return Math.max(0, L.lib.names().indexOf(I.sf));
     if (I.pluck) return PLUCK_PROG[I.preset] ?? 24;

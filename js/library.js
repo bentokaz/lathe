@@ -76,12 +76,14 @@ L.lib = (() => {
     ['Surf organ', 'gm:rock_organ', {}, { eq: { low: -2, mid: 2, high: 3 }, reverb: { size: 1.6, mix: 0.3 } }],
   ];
   const vscoOf = name => (name && name.startsWith('vs:') && L.VSCO[name.slice(3)]) || null;
+  const isNyckel = n => n === L.nyckel.name;
   const nice = n => { if (vscoOf(n)) return vscoOf(n).label; if (choirOf(n)) return choirOf(n)[0]; const s = n.replace(/^(lead|pad|fx)_\d_/, '').replace(/_+/g, ' '); return s[0].toUpperCase() + s.slice(1); };
 
   const ALL = [
     { name: 'Guitars, ukulele and plucked strings', items: PLUCKS.map(([label, pluck, strum, r]) => ({ kind: 'pluck', label, pluck, strum, r })) },
     { name: 'Built-in synth', items: Object.keys(L.PRESETS).map(k => ({ kind: 'synth', label: k })) },
     { name: 'Orchestra recordings (VSCO 2)', items: Object.entries(L.VSCO).map(([k, v]) => ({ kind: 'gm', name: 'vs:' + k, label: v.label, tag: v.tag })) },
+    { name: 'Swedish folk', items: [{ kind: 'gm', name: L.nyckel.name, label: L.nyckel.label, tag: 'keyed fiddle, modelled' }] },
     { name: 'Recorded choirs', items: CHOIRS.map(([label, dir, , tag]) => ({ kind: 'gm', name: 'mt:' + dir, label, tag })) },
     { name: 'Indie, dream pop, surf and ambient', items: COMBOS.map(([label, base, inst, fx]) => ({ kind: 'combo', label, base, inst, fx })) },
     { name: 'Drum kits', items: KITS.map(([label, tune, decay]) => ({ kind: 'kit', label, tune, decay })) },
@@ -147,7 +149,9 @@ L.lib = (() => {
     L.emit('loading', ++pending);
     s.promise = (async () => {
       try {
-        if (vscoOf(name)) await loadVsco(s, name); else if (choirOf(name)) await loadChoir(s, choirOf(name)); else {
+        if (vscoOf(name)) await loadVsco(s, name);
+        else if (isNyckel(name)) await L.nyckel.build((p, m) => { const meta = prep(m.buf, p); if (meta) { s.bufs.set(p, m.buf); s.meta.set(p, { ...meta, ring: m.ring }); } });
+        else if (choirOf(name)) await loadChoir(s, choirOf(name)); else {
         let res = null;
         const first = fontOf(name, font);
         for (const f of [first, ...FONTS.filter(x => x !== first)]) { try { res = await fetch(HOST + f + name + '-mp3.js'); if (res.ok) break; } catch { res = null; } }
@@ -284,7 +288,7 @@ L.lib = (() => {
     const items = query ? CATS.flatMap(c => c.items.filter(it => (it.label + ' ' + c.name).toLowerCase().includes(query))) : CATS[cat].items;
     const head = query ? `${items.length} match${items.length === 1 ? '' : 'es'}` : CATS[cat].name;
     const k0 = CATS[cat].items[0].kind, place = !query && (k0 === 'sfx' || k0 === 'loop');
-    host.querySelector('.lib-head').innerHTML = place ? `<h2>${head}</h2><p>Click one to put it in the song at the playhead (bar ${Math.floor(L.pos / 4) + 1}). Build-ups and fills <b>end</b> at the playhead, so put it where the drop lands. ${k0 === 'sfx' ? 'Effects are made to fit your tempo. Need something else, like a door, a crowd or rain? Use <b>Find any sound effect</b>.' : 'Loops use the kit on your drum track, and you can change any hit in the Editor.'}</p>` : `<h2>${head}</h2><p>${CATS[cat].items[0].kind === 'gm' || query ? ' Sampled instruments download on first use and come with a touch of reverb.' : ''}</p>`;
+    host.querySelector('.lib-head').innerHTML = place ? `<h2>${head}</h2><p>Click one to put it in the song at the playhead (bar ${Math.floor(L.pos / 4) + 1}). Build-ups and fills <b>end</b> at the playhead, so put it where the drop lands. ${k0 === 'sfx' ? 'Effects are made to fit your tempo. Need something else, like a door, a crowd or rain? Use <b>Find any sound effect</b>.' : 'Loops use the kit on your drum track, and you can change any hit in the Editor.'}</p>` : `<h2>${head}</h2><p>${!query && isNyckel(CATS[cat].items[0].name) ? 'The Swedish keyed fiddle, with strings that ring on after each note. Made in your browser, which takes a few seconds the first time.' : CATS[cat].items[0].kind === 'gm' || query ? ' Sampled instruments download on first use and come with a touch of reverb.' : ''}</p>`;
     host.querySelector('.lib-list').innerHTML = items.length ? items.map(it => {
       const s = it.kind === 'gm' && sets.get(keyOf(it.name)), tag = it.kind === 'gm' ? (s ? (s.ready ? 'loaded' : 'loading') : it.tag || 'sampled') : it.kind === 'kit' ? (ACOUSTIC[it.label] ? 'recorded kit' : 'drum machine') : it.kind === 'sfx' ? (it.lead ? 'build-up' : 'effect') : it.kind === 'loop' ? (it.lead ? 'fill' : (it.bars || 1) >= 1 ? `${it.bars || 1} bar loop` : 'hit') : it.kind === 'pluck' ? 'modelled' : it.kind === 'combo' ? 'with effects' : 'synth';
       return `<button class="${isCur(it, I) ? 'cur' : ''}" data-k="${it.kind}" data-l="${esc(it.label)}"${it.name ? ` data-n="${it.name}"` : ''}><span>${esc(it.label)}</span><small>${tag}</small></button>`;
@@ -303,6 +307,7 @@ L.lib = (() => {
     }
     else if (it.kind === 'pluck') { t.inst = { preset: it.label, pluck: { ...it.pluck }, strum: it.strum, r: it.r, gain: 1 }; if (!t.fx.reverb.on) Object.assign(t.fx.reverb, { on: true, size: 1.4, mix: 0.12 }); }
     else if (vscoOf(it.name)) { t.inst = { preset: it.label, sf: it.name, gain: 1, r: vscoOf(it.name).r, strum: /harp/.test(it.name) ? 0.02 : 0 }; if (!t.fx.reverb.on) Object.assign(t.fx.reverb, { on: true, size: 2.2, mix: 0.2 }); }
+    else if (isNyckel(it.name)) { t.inst = { preset: it.label, sf: it.name, gain: 1, r: 0.16, strum: 0 }; if (!t.fx.reverb.on) Object.assign(t.fx.reverb, { on: true, size: 2.2, mix: 0.18 }); }
     else if (choirOf(it.name)) { t.inst = { preset: it.label, sf: it.name, gain: 1, r: 0.7, strum: 0 }; if (!t.fx.reverb.on) Object.assign(t.fx.reverb, { on: true, size: 2.8, mix: 0.24 }); }
     else { t.inst = { preset: it.label, sf: it.name, gain: 1, r: 0.3, strum: /guitar|banjo|shamisen|koto|sitar|harp/.test(it.name) ? 0.016 : 0 }; if (!t.fx.reverb.on) Object.assign(t.fx.reverb, { on: true, size: 1.6, mix: 0.14 }); }
   }
@@ -333,5 +338,5 @@ L.lib = (() => {
     else if (b) pick(ALL.flatMap(x => x.items).find(it => it.kind === b.dataset.k && it.label === b.dataset.l && (it.name || '') === (b.dataset.n || '')));
   });
 
-  return { render, sample, ensure, ready, load, byKey, apply, drum, acoustic, loadKit, choir: n => !!choirOf(n), vsco: vscoOf, TOTAL, names: () => GM.flatMap(g => g[1].split(' ')), base: BASE };
+  return { render, sample, ensure, ready, load, byKey, apply, drum, acoustic, loadKit, choir: n => !!choirOf(n), vsco: vscoOf, isNyckel, TOTAL, names: () => GM.flatMap(g => g[1].split(' ')), base: BASE };
 })();

@@ -191,10 +191,18 @@ L.engine = (() => {
     amp.gain.linearRampToValueAtTime(vel * hit.norm * (I.gain ?? 1), t + a);
     s.connect(tone).connect(amp).connect(dest); s.start(t, hit.lead); bendOn(dest, s);
     const v = {
-      release(tr) { tr = Math.max(tr, t + 0.01); if (tr < t + a) amp.gain.cancelAndHoldAtTime?.(tr); amp.gain.setTargetAtTime(0, tr, r / 4); s.stop(tr + r * 1.6 + 0.05); },
-      kill() { try { s.stop(); } catch { /* not started */ } },
+      release(tr) { tr = Math.max(tr, t + 0.01); if (tr < t + a) amp.gain.cancelAndHoldAtTime?.(tr); amp.gain.setTargetAtTime(0, tr, r / 4); s.stop(tr + r * 1.6 + 0.05); if (hit.ring && !ring) ringOut(tr); },
+      kill() { for (const x of [s, ring]) try { x && x.stop(); } catch { /* not started */ } },
     };
-    s.onended = () => { g.live.delete(v); bendOff(dest, s); free(amp); };
+    // strings that go on ringing after the note is let go (the nyckelharpa's sympathetic strings)
+    let ring = null;
+    function ringOut(tr) {
+      const rg = c.createGain(); ring = c.createBufferSource();
+      ring.buffer = hit.ring; ring.playbackRate.value = s.playbackRate.value; rg.gain.value = vel * hit.norm * (I.gain ?? 1) * Math.min(1, (tr - t) / 0.4);
+      ring.connect(rg).connect(dest); ring.start(tr);
+      ring.onended = () => { g.live.delete(v); free(rg); };
+    }
+    s.onended = () => { if (!ring) g.live.delete(v); bendOff(dest, s); free(amp); };
     g.live.add(v);
     return v;
   }

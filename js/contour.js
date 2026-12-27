@@ -20,6 +20,7 @@ L.contour = (() => {
   const DEF = () => ({ v: true, pan: true, muf: true, t: true, ph: true, amount: 0.6, amt: { v: 1, pan: 1, muf: 1, t: 1, ph: 1 } });
   // ---------- instruments: family, playable range (MIDI notes), seat in the orchestra (pan) and how far back it sits (reverb) ----------
   const FAMS = [
+    [/nyckelharpa/, 'strings', 48, 93, 0.1, 0.16],
     [/piccolo/, 'wind', 74, 108, 0, 0.26], [/flute|pan ?flute|recorder|whistle|ocarina|shakuhachi/, 'wind', 60, 98, -0.1, 0.25],
     [/oboe|english horn/, 'wind', 52, 91, 0.05, 0.25], [/clarinet/, 'wind', 50, 94, -0.05, 0.25], [/bassoon/, 'wind', 34, 75, 0.12, 0.26], [/sax/, 'wind', 49, 81, 0.1, 0.22],
     [/french horn|^horn/, 'brass', 34, 77, -0.25, 0.36], [/trumpet/, 'brass', 54, 86, 0.1, 0.3], [/trombone/, 'brass', 40, 72, 0.2, 0.32], [/tuba/, 'brass', 28, 58, 0.3, 0.32], [/brass/, 'brass', 34, 86, 0.15, 0.3],
