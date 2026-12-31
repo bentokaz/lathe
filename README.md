@@ -77,6 +77,8 @@ Without accounts, Lathe keeps songs in the browser, and **File, Save project fil
 4. In **Project Settings**, find the **Project URL** and the **anon public** key (newer projects call it the **publishable** key; never use the secret or service_role key), and copy both into [`js/config.js`](js/config.js). This key is designed to be public.
 5. Commit and push. Sign-in then appears under the person button and **File, My songs**.
 
+Supabase pauses free projects that go quiet for a week. [A small GitHub job](.github/workflows/keep-supabase-awake.yml) makes one tiny request every other day to keep it awake. GitHub switches such jobs off after 60 days without a change to the repository; turn it back on in the **Actions** tab.
+
 If you switched accounts on before working together was added, run just the part of the script from `-- Working together` down. Working together also uses Supabase Realtime, which is on by default.
 
 ```sql
